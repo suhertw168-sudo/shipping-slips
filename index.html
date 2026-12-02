@@ -89,8 +89,10 @@ dt{color:var(--mute)}dd{margin:0}
 .login{max-width:360px;margin:12vh auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;display:grid;gap:12px}
 .err{color:var(--coral);font-size:14px;min-height:1.2em}
 .lb{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;z-index:9;overflow:auto}
-.lb.on{display:block}.lb img{display:block;max-width:100%;max-height:100vh;margin:auto;cursor:zoom-in}
-.lb.z img{max-width:none;max-height:none;cursor:zoom-out}
+.lb.on{display:block}.lb img,.lb canvas{display:block;max-width:100%;max-height:100vh;width:auto;height:auto;margin:auto;cursor:zoom-in}
+.lb.z img,.lb.z canvas{max-width:none;max-height:none;cursor:zoom-out}
+.lb [hidden]{display:none}
+.lb .ctl{flex-wrap:wrap;justify-content:flex-end}
 .lb .ctl{position:fixed;top:10px;right:10px;display:flex;gap:8px;z-index:10}
 .demo{background:var(--lime);color:#0b3029;font-size:13px;padding:6px max(4vw,14px)}
 @media(max-width:600px){.ed{grid-template-columns:1fr}}
@@ -98,7 +100,7 @@ dt{color:var(--mute)}dd{margin:0}
 </head>
 <body>
 <div id="app"></div>
-<div class="lb" id="lb"><div class="ctl"><button class="btn" id="lbp">上一張</button><button class="btn" id="lbn">下一張</button><button class="btn" id="lbx">關閉</button></div><img id="lbi" alt="揀貨單照片"></div>
+<div class="lb" id="lb"><div class="ctl"><button class="btn" id="lbl" aria-label="向左轉">↺ 左轉</button><button class="btn" id="lbr" aria-label="向右轉">↻ 右轉</button><button class="btn" id="lbp">上一張</button><button class="btn" id="lbn">下一張</button><button class="btn" id="lbx">關閉</button></div><img id="lbi" alt="揀貨單照片"><canvas id="lbc" hidden></canvas></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
 {
@@ -350,7 +352,26 @@ function render() {
 }
 function showErr(m) { const e = $('err'); if (e) e.textContent = m; }
 function openLB(urls, i) { gal = urls; gi = i; showLB(); $('lb').classList.add('on'); }
-function showLB() { $('lbi').src = gal[gi]; $('lb').classList.remove('z'); $('lbp').disabled = gi <= 0; $('lbn').disabled = gi >= gal.length - 1; }
+// 旋轉：記住每張照片轉過的角度（這台電腦、這次開啟期間有效）
+const ROT = new Map();
+function showLB() {
+  const img = $('lbi');
+  img.onload = drawRot;
+  img.src = gal[gi];
+  $('lb').classList.remove('z'); $('lbp').disabled = gi <= 0; $('lbn').disabled = gi >= gal.length - 1;
+  if (img.complete && img.naturalWidth) drawRot();
+}
+function drawRot() {
+  const img = $('lbi'), cv = $('lbc'), r = ((ROT.get(gal[gi]) || 0) % 360 + 360) % 360;
+  if (!r || !img.naturalWidth) { cv.hidden = true; img.hidden = false; return; }
+  const w = img.naturalWidth, h = img.naturalHeight, side = r === 90 || r === 270;
+  cv.width = side ? h : w; cv.height = side ? w : h;
+  const c = cv.getContext('2d');
+  c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height);
+  c.translate(cv.width / 2, cv.height / 2); c.rotate(r * Math.PI / 180); c.drawImage(img, -w / 2, -h / 2);
+  img.hidden = true; cv.hidden = false;
+}
+function rotate(d) { const k = gal[gi]; ROT.set(k, ((ROT.get(k) || 0) + d + 360) % 360); drawRot(); }
 
 function bind() {
   const app = $('app');
@@ -406,6 +427,9 @@ function bind() {
     return; } if (e.target.id === 'q') { F.q = e.target.value; clearTimeout(qt); qt = setTimeout(DEMO ? render : loadAll, 350); } });
   app.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest('.pi')) e.target.closest('.pi').querySelector('[data-res]').click(); });
   $('lbi').addEventListener('click', () => $('lb').classList.toggle('z'));
+  $('lbc').addEventListener('click', () => $('lb').classList.toggle('z'));
+  $('lbl').addEventListener('click', () => rotate(-90));
+  $('lbr').addEventListener('click', () => rotate(90));
   $('lbx').addEventListener('click', () => $('lb').classList.remove('on'));
   $('lbp').addEventListener('click', () => { if (gi > 0) { gi--; showLB(); } });
   $('lbn').addEventListener('click', () => { if (gi < gal.length - 1) { gi++; showLB(); } });
@@ -413,6 +437,7 @@ function bind() {
     if (!$('lb').classList.contains('on')) return;
     if (e.key === 'Escape') $('lb').classList.remove('on');
     if (e.key === 'ArrowLeft') $('lbp').click(); if (e.key === 'ArrowRight') $('lbn').click();
+    if (e.key === 'r' || e.key === 'R') rotate(90);
   });
 }
 
