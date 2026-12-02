@@ -35,6 +35,7 @@ input,select{border:1px solid var(--line);border-radius:10px;background:var(--ca
 .btn:focus-visible,.chip:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 main{padding:16px max(4vw,14px) 60px}
 .info{color:var(--mute);font-size:14px;margin:0 0 12px}
+.grid[hidden]{display:none}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:14px;align-items:start}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
 .card.done{opacity:.72}
@@ -60,13 +61,22 @@ dt{color:var(--mute)}dd{margin:0}
 .ed .full{grid-column:1/-1}
 .act{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
 .saved{font-size:13px;color:var(--acc)}
+.chip.red{border-color:#d93025;color:#d93025;font-weight:600}
+.chip.red.on{background:#d93025;color:#fff}
+.chip.red b{display:inline-block;min-width:1.5em;margin-left:4px;padding:0 5px;border-radius:999px;background:#d93025;color:#fff;font-size:13px}
+.chip.red.on b{background:#fff;color:#d93025}
 .pend{background:var(--card);border:2px solid #d93025;border-radius:12px;padding:12px 14px;margin-bottom:16px}
 .pend h2{font-size:17px;margin:0 0 2px;color:#d93025}
 .pend .hint{font-size:13px;color:var(--mute);margin:0 0 8px}
 .pi{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}
 .pi .th{width:110px;height:110px}
 .pf{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}
-.pf select.cs{flex:1 1 260px;max-width:100%}
+.pf input.qn,.pf input.qc{flex:1 1 180px}
+.rl{display:grid;gap:6px;margin-top:8px}
+.ri{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 12px;cursor:pointer;min-height:42px}
+.ri span{font-size:13px;color:var(--mute)}
+.ri.on{border-color:var(--g);background:color-mix(in srgb,var(--g) 10%,var(--card));box-shadow:inset 0 0 0 1px var(--g)}
+.ri.new{color:var(--acc);font-weight:500}
 .adm{margin-top:10px;border-top:2px solid #d93025;padding-top:10px}
 .adm h3{font-size:14px;color:#d93025;margin:0 0 6px}
 .adm .ed{margin-top:4px}.adm .phs{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
@@ -170,44 +180,47 @@ async function save(no, patch) {
   if (error) { showErr('儲存失敗：' + error.message); return false; }
   render(); return true;
 }
-/* ---------- 無法辨識區：選日期 → 列出當天的客戶 → 歸類 ---------- */
+/* ---------- 無法辨識區：用單號或客戶名稱搜尋 → 點選結果 → 歸類 ---------- */
 const PS = new Map(), dayCache = new Map();
 const compact = d => String(d || '').replace(/-/g, '');
 const groupOf = n => { for (const g in CS_GROUPS) if (CS_GROUPS[g].includes(n)) return g; return ''; };
 function pstate(x) {
-  if (!PS.has(x.file_id)) PS.set(x.file_id, { date: ymd(new Date(x.received_at)), sel: '', cust: '', maker: F.me || '' });
+  if (!PS.has(x.file_id)) PS.set(x.file_id, { qn: '', qc: '', sel: '', res: [], date: ymd(new Date(x.received_at)), cust: '', maker: F.me || '' });
   return PS.get(x.file_id);
 }
-async function dayOrders(d) {
-  const k = compact(d);
-  if (DEMO) return [...rows.values()].filter(o => o.order_no.startsWith(k));
-  const c = dayCache.get(k);
-  if (c && Date.now() - c.t < 20000) return c.list;
-  const r = await db.from('orders').select('order_no,customer,maker,wh,extra_photo_ids').like('order_no', k + '%').order('customer').limit(500);
-  const list = r.data || [];
-  dayCache.set(k, { t: Date.now(), list });
-  return list;
+const clean = v => String(v || '').trim().replace(/[%,()*]/g, '');
+async function searchOrders(qn, qc) {
+  qn = clean(qn); qc = clean(qc);
+  if (!qn && !qc) return [];
+  if (DEMO) return [...rows.values()].filter(o => (!qn || o.order_no.includes(qn)) && (!qc || String(o.customer || '').includes(qc))).slice(0, 12);
+  let q = db.from('orders').select('order_no,customer,maker,wh,first_at,extra_photo_ids').order('first_at', { ascending: false }).limit(12);
+  if (qn) q = q.ilike('order_no', `%${qn}%`);
+  if (qc) q = q.ilike('customer', `%${qc}%`);
+  const r = await q; return r.data || [];
 }
-function optLabel(o) {
-  const no = String(o.order_no);
-  return `${o.customer || '（客戶未辨識）'}｜${o.maker || '?'}｜${no.includes('-') ? '自製單' : no.slice(-3)}${o.wh ? '｜' + o.wh : ''}`;
+function resultHtml(st) {
+  const nb = `<button type="button" class="ri new${st.sel === '__new' ? ' on' : ''}" data-pick="__new">＋ 找不到，新增自製單</button>`;
+  if (!st.qn.trim() && !st.qc.trim()) return '<div class="ocr">輸入單號或客戶名稱搜尋（打部分文字即可）</div>' + nb;
+  const rowsH = st.res.map(o => { const no = String(o.order_no), d = no.slice(4, 6) + '/' + no.slice(6, 8);
+    return `<button type="button" class="ri${st.sel === no ? ' on' : ''}" data-pick="${esc(no)}"><b>${esc(o.customer || '（客戶未辨識）')}</b><span>${esc(o.maker || '?')}｜${no.includes('-') ? '自製單' : no}｜${d}${o.wh ? '｜' + esc(o.wh) : ''}</span></button>`; }).join('');
+  return (rowsH || '<div class="ocr">找不到符合的訂單</div>') + nb;
 }
-async function fillPick(pi) {
-  const st = PS.get(pi.dataset.fid); if (!st) return;
-  const sel = pi.querySelector('select.cs'); if (!sel) return;
-  sel.innerHTML = '<option value="">讀取中…</option>';
-  const list = (await dayOrders(st.date)).slice().sort((a, b) => String(a.customer || '').localeCompare(String(b.customer || ''), 'zh-Hant'));
-  sel.innerHTML = `<option value="">請選擇客戶（${st.date.slice(5).replace('-', '/')} 共 ${list.length} 筆）</option>` +
-    list.map(o => `<option value="${esc(o.order_no)}"${st.sel === o.order_no ? ' selected' : ''}>${esc(optLabel(o))}</option>`).join('') +
-    `<option value="__new"${st.sel === '__new' ? ' selected' : ''}>＋ 清單裡沒有，新增自製單</option>`;
-  pi.querySelector('.nb').hidden = st.sel !== '__new';
+let sTimer = {};
+function runSearch(pi) {
+  const fid = pi.dataset.fid, st = PS.get(fid); if (!st) return;
+  clearTimeout(sTimer[fid]);
+  sTimer[fid] = setTimeout(async () => {
+    st.res = await searchOrders(st.qn, st.qc);
+    if (st.sel && st.sel !== '__new' && !st.res.some(o => o.order_no === st.sel)) st.sel = '';
+    const box = document.querySelector(`.pi[data-fid="${CSS.escape(fid)}"] .rl`); if (box) box.innerHTML = resultHtml(st);
+  }, 300);
 }
 async function resolvePhoto(fid) {
   const st = PS.get(fid), p = pend.get(fid); if (!st || !p) return '';
-  if (!st.date) return '請先選日期';
   let no = st.sel, created = null;
-  if (!no) return '請從下拉選單選擇客戶';
+  if (!no) return '請先搜尋，並點選要歸類的訂單';
   if (no === '__new') {
+    if (!st.date) return '請選擇日期';
     const cust = st.cust.trim();
     if (!cust) return '請輸入客戶名稱';
     if (!st.maker) return '請選擇製單人員';
@@ -239,7 +252,7 @@ function shell() {
   ${isAdmin ? '<span class="admtag">管理者</span>' : ''}${DEMO ? '' : '<button class="btn sm" id="out">登出</button>'}</header>
   <div class="bar"><div class="seg" id="wh">${['全部', ...WAREHOUSES].map(w => `<button class="chip${F.wh === w ? ' on' : ''}" data-w="${w}">${w === '全部' ? '全部倉' : w}</button>`).join('')}</div>
   <div class="seg" id="grp">${['我的單', '全部', 'A', 'B', '獨立'].map(g => `<button class="chip${F.grp === g ? ' on' : ''}" data-g="${g}">${g === 'A' || g === 'B' ? g + ' 組' : g === '獨立' ? 'Apple' : g === '全部' ? '全部組' : g}</button>`).join('')}</div>
-  <div class="seg" id="st">${['待處理', '已處理', '全部'].map(s => `<button class="chip${F.st === s ? ' on' : ''}" data-s="${s}">${s === '全部' ? '全部狀態' : s}</button>`).join('')}</div>
+  <div class="seg" id="st">${['待處理', '已處理', '全部'].map(s => `<button class="chip${F.st === s ? ' on' : ''}" data-s="${s}">${s === '全部' ? '全部狀態' : s}</button>`).join('')}<button class="chip red${F.st === '無法辨識' ? ' on' : ''}" data-s="無法辨識" id="pendChip">無法辨識區</button></div>
   <input type="date" id="date" value="${F.date}" aria-label="日期">
   <input type="search" id="q" placeholder="搜尋單號或客戶名稱（會找所有日期）" value="${esc(F.q)}"></div>
   <main><div class="err" id="err" role="alert"></div><div id="pend"></div><p class="info" id="info"></p><div class="grid" id="grid"></div></main>`;
@@ -320,13 +333,16 @@ async function adminAct(c, o, b) {
 function render() {
   if (!$('grid')) return;
   const p = [...pend.values()].filter(x => F.wh === '全部' || !x.wh || x.wh === F.wh);
-  $('pend').innerHTML = p.length ? `<section class="pend"><h2>無法辨識區（${p.length}）</h2><p class="hint">系統讀不出單號的照片。點照片放大確認後，選日期和客戶，把照片歸到正確的單。</p>${p.map(x => { const st = pstate(x); return `<div class="pi" data-fid="${esc(x.file_id)}"><button class="th" data-pp="${esc(x.file_id)}" aria-label="看照片"><img loading="lazy" src="${esc(photoUrl(x.file_id, 300))}" alt=""></button><div style="flex:1 1 300px"><div class="ocr">${x.wh ? esc(x.wh) + ' · ' : ''}${esc(x.sender || '')} · ${hm(x.received_at)} 收到</div>
-    <div class="pf"><input type="date" class="pd" value="${st.date}" aria-label="訂單日期"><select class="cs" aria-label="客戶"><option>讀取中…</option></select><button class="btn sm pri" data-res="1">歸類</button></div>
-    <div class="nb" hidden><input class="nc" placeholder="客戶名稱（照單上第二行）" value="${esc(st.cust)}"><select class="nm" aria-label="製單"><option value="">製單人員</option>${MAKERS.map(n => `<option${st.maker === n ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
-    <div class="err"></div></div></div>`; }).join('')}</section>` : '';
-  document.querySelectorAll('#pend .pi').forEach(fillPick);
-  const v = visible();
-  $('info').textContent = F.q.trim() ? `搜尋「${F.q.trim()}」：${v.length} 筆` : `${F.date}　${F.wh === '全部' ? '' : F.wh + '・'}${F.grp === '我的單' ? (F.me ? F.me + ' 的單' : '請先在右上角選「我是」') : F.grp === '全部' ? '全部' : F.grp === '獨立' ? 'Apple 的單' : F.grp + ' 組'}・${F.st}：${v.length} 筆`;
+  const pc = $('pendChip'); if (pc) pc.innerHTML = '無法辨識區' + (p.length ? `<b>${p.length}</b>` : '');
+  const showPend = F.st === '無法辨識';
+  $('grid').hidden = showPend;
+  $('pend').innerHTML = !showPend ? '' : !p.length ? '<div class="empty">目前沒有無法辨識的照片</div>' : `<section class="pend"><h2>無法辨識區（${p.length}）</h2><p class="hint">系統讀不出單號的照片。點照片放大確認後，用單號或客戶名稱搜尋，點選正確的訂單再按「歸類」。</p>${p.map(x => { const st = pstate(x); return `<div class="pi" data-fid="${esc(x.file_id)}"><button class="th" data-pp="${esc(x.file_id)}" aria-label="看照片"><img loading="lazy" src="${esc(photoUrl(x.file_id, 300))}" alt=""></button><div style="flex:1 1 300px"><div class="ocr">${x.wh ? esc(x.wh) + ' · ' : ''}${esc(x.sender || '')} · ${hm(x.received_at)} 收到</div>
+    <div class="pf"><input class="qn" placeholder="搜尋單號（例：301 或 20261202）" inputmode="numeric" value="${esc(st.qn)}"><input class="qc" placeholder="搜尋客戶名稱" value="${esc(st.qc)}"><button class="btn sm pri" data-res="1">歸類</button></div>
+    <div class="rl">${resultHtml(st)}</div>
+    <div class="nb"${st.sel === '__new' ? '' : ' hidden'}><input type="date" class="pd" value="${st.date}" aria-label="日期"><input class="nc" placeholder="客戶名稱（照單上第二行）" value="${esc(st.cust)}"><select class="nm" aria-label="製單"><option value="">製單人員</option>${MAKERS.map(n => `<option${st.maker === n ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div class="err"></div></div></div>`; }).join('')}</section>`;
+  const v = showPend ? [] : visible();
+  $('info').textContent = showPend ? `${F.wh === '全部' ? '全部倉' : F.wh}・無法辨識區：${p.length} 張` : F.q.trim() ? `搜尋「${F.q.trim()}」：${v.length} 筆` : `${F.date}　${F.wh === '全部' ? '' : F.wh + '・'}${F.grp === '我的單' ? (F.me ? F.me + ' 的單' : '請先在右上角選「我是」') : F.grp === '全部' ? '全部' : F.grp === '獨立' ? 'Apple 的單' : F.grp + ' 組'}・${F.st}：${v.length} 筆`;
   const keep = document.activeElement && document.activeElement.closest('.card') ? null : 1;
   $('grid').innerHTML = v.length ? v.map(card).join('') : `<div class="empty">${F.grp === '我的單' && !F.me ? '請先在右上角選擇「我是」' : '沒有符合的單'}</div>`;
   v.forEach(o => seen.add(o.order_no + o.updated_at)); first = false;
@@ -344,6 +360,14 @@ function bind() {
     if (b.dataset.w) { F.wh = b.dataset.w; store.set('wh', F.wh); b.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b)); render(); return; }
     if (b.dataset.g) { F.grp = b.dataset.g; store.set('grp', F.grp); b.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b)); render(); return; }
     if (b.dataset.s) { F.st = b.dataset.s; store.set('st', F.st); b.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b)); render(); return; }
+    if (b.dataset.pick) {
+      const pi = b.closest('.pi'), st = PS.get(pi.dataset.fid);
+      st.sel = st.sel === b.dataset.pick ? '' : b.dataset.pick;
+      pi.querySelector('.rl').innerHTML = resultHtml(st);
+      pi.querySelector('.nb').hidden = st.sel !== '__new';
+      if (st.sel === '__new') { if (!st.cust && st.qc) st.cust = st.qc; pi.querySelector('.nc').value = st.cust; pi.querySelector('.nc').focus(); }
+      return;
+    }
     if (b.dataset.pp) { openLB([photoUrl(b.dataset.pp, 2000)], 0); return; }
     const c = b.closest('.card'); const o = c && rows.get(c.dataset.no);
     if (b.dataset.res) { const pi = b.closest('.pi'); pi.querySelector('.err').textContent = ''; b.disabled = true; const msg = await resolvePhoto(pi.dataset.fid); b.disabled = false; if (msg) pi.querySelector('.err').textContent = msg; return; }
@@ -369,15 +393,17 @@ function bind() {
   app.addEventListener('change', e => {
     const t = e.target, pi = t.closest('.pi'), st = pi && PS.get(pi.dataset.fid);
     if (st) {
-      if (t.classList.contains('pd')) { st.date = t.value; st.sel = ''; fillPick(pi); }
-      if (t.classList.contains('cs')) { st.sel = t.value; pi.querySelector('.nb').hidden = t.value !== '__new'; }
+      if (t.classList.contains('pd')) st.date = t.value;
       if (t.classList.contains('nm')) st.maker = t.value;
       return;
     }
     if (t.id === 'me') { F.me = t.value; store.set('me', F.me); render(); }
     if (t.id === 'date') { F.date = t.value || ymd(new Date()); loadAll(); }
   });
-  let qt; app.addEventListener('input', e => { const pi = e.target.closest('.pi'); if (pi && e.target.classList.contains('nc')) { PS.get(pi.dataset.fid).cust = e.target.value; return; } if (e.target.id === 'q') { F.q = e.target.value; clearTimeout(qt); qt = setTimeout(DEMO ? render : loadAll, 350); } });
+  let qt; app.addEventListener('input', e => { const pi = e.target.closest('.pi'); if (pi) { const st = PS.get(pi.dataset.fid), c = e.target.classList; pi.querySelector('.err').textContent = '';
+    if (c.contains('nc')) st.cust = e.target.value;
+    if (c.contains('qn') || c.contains('qc')) { st[c.contains('qn') ? 'qn' : 'qc'] = e.target.value; runSearch(pi); }
+    return; } if (e.target.id === 'q') { F.q = e.target.value; clearTimeout(qt); qt = setTimeout(DEMO ? render : loadAll, 350); } });
   app.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest('.pi')) e.target.closest('.pi').querySelector('[data-res]').click(); });
   $('lbi').addEventListener('click', () => $('lb').classList.toggle('z'));
   $('lbx').addEventListener('click', () => $('lb').classList.remove('on'));
