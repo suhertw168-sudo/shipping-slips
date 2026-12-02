@@ -180,7 +180,7 @@ async function resolvePhoto(fid, input) {
 function shell() {
   $('app').innerHTML = `${DEMO ? '<div class="demo">展示模式：目前是假資料，填入 Supabase 設定後就會顯示真的訂單。修改只存在這個畫面，重新整理就會還原。</div>' : ''}
   <header><h1>出貨底單查詢</h1><span class="live${DEMO ? '' : ' off'}" id="live"><i></i><span>${DEMO ? '展示模式' : '連線中…'}</span></span>
-  <label style="font-size:14px;display:flex;gap:6px;align-items:center">我是 <select id="me"><option value="">（請選擇）</option>${Object.entries(CS_GROUPS).map(([g, ns]) => `<optgroup label="${g === '獨立' ? '副理' : g + ' 組'}">${ns.map(n => `<option${F.me === n ? ' selected' : ''}>${n}</option>`).join('')}</optgroup>`).join('')}</select></label>
+  <label style="font-size:14px;display:flex;gap:6px;align-items:center">我是 <select id="me"><option value="">（請選擇）</option>${Object.entries(CS_GROUPS).map(([g, ns]) => `<optgroup label="${g === '獨立' ? '其他' : g + ' 組'}">${ns.map(n => `<option${F.me === n ? ' selected' : ''}>${n}</option>`).join('')}</optgroup>`).join('')}</select></label>
   ${DEMO ? '' : '<button class="btn sm" id="out">登出</button>'}</header>
   <div class="bar"><div class="seg" id="grp">${['我的單', '全部', 'A', 'B', '獨立'].map(g => `<button class="chip${F.grp === g ? ' on' : ''}" data-g="${g}">${g === 'A' || g === 'B' ? g + ' 組' : g === '獨立' ? 'Apple' : g}</button>`).join('')}</div>
   <div class="seg" id="st">${['待處理', '全部'].map(s => `<button class="chip${F.st === s ? ' on' : ''}" data-s="${s}">${s}</button>`).join('')}</div>
@@ -206,7 +206,7 @@ function card(o) {
   return `<article class="card${done ? ' done' : ''}${isNew ? ' new' : ''}" data-no="${o.order_no}">
   <div class="ch"><b>${o.order_no}</b><time>${hm(o.first_at)}</time></div>
   <div class="cust">${esc(o.customer) || '<span class="ocr">客戶名稱未辨識</span>'}</div>
-  <span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp ? ' · ' + (o.grp === '獨立' ? '副理' : o.grp + ' 組') : ''}</span><span class="tag ${done ? 'st' : 'wait'}">${esc(o.status || '待建託運單')}</span>${o.note ? `<span class="tag">${esc(o.note)}</span>` : ''}
+  <span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span><span class="tag ${done ? 'st' : 'wait'}">${esc(o.status || '待建託運單')}</span>${o.note ? `<span class="tag">${esc(o.note)}</span>` : ''}
   <dl><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>覆核</dt><dd>${staffChips(ck)}</dd></dl>
   ${manual ? `<div class="ocr">已由 ${esc(o.edited_by || '客服')} 確認（辨識結果：揀貨 ${esc(o.ocr_pickers || '—')}／覆核 ${esc(o.ocr_checkers || '—')}）</div>` : ''}
   ${un.length ? `<div class="uns"><b>待確認人員</b>：看照片後點選他的角色${un.map(n => `<div class="row">${esc(n)}<button class="btn sm" data-as="pickers" data-n="${esc(n)}">是揀貨</button><button class="btn sm" data-as="checkers" data-n="${esc(n)}">是覆核</button></div>`).join('')}</div>` : ''}
