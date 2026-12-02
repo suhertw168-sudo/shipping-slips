@@ -84,6 +84,7 @@ dt{color:var(--mute)}dd{margin:0}
 /* ===== 設定：填入 Supabase 的 Project URL 和 publishable（anon）key；留空就是展示模式 ===== */
 const CONFIG = { url: 'https://knbugeihnpghedoqlygt.supabase.co', key: 'sb_publishable_US-NByX4jWnWpCXdWI7oMg_ZCxlMsDr' };
 const CS_GROUPS = { A: ['Nina','Amber','Tina','Vivi'], B: ['Sophia','Rita','Winnie','Saber'], 獨立: ['Apple'] };
+const WAREHOUSES = ['總倉', '大倉'];
 const STAFF = ['Roy','David','Jay','Hank','Allen','Jack','Bill','Henry','Andy','Eric','Luna','Anna','Vicky','Wendy','Anne','Grace','Mio','Mina','Joan','Ada'];
 /* ====================================================================================== */
 const MAKERS = Object.values(CS_GROUPS).flat();
@@ -98,7 +99,7 @@ const store = { get(k, d) { try { const v = localStorage.getItem('ship-' + k); r
   set(k, v) { try { localStorage.setItem('ship-' + k, JSON.stringify(v)); } catch (e) {} } };
 
 let db = null, rows = new Map(), pend = new Map(), seen = new Set(), live = false, first = true;
-let F = { me: store.get('me', ''), grp: store.get('grp', '全部'), st: store.get('st', '待處理'), date: ymd(new Date()), q: '' };
+let F = { wh: store.get('wh', '全部'), me: store.get('me', ''), grp: store.get('grp', '全部'), st: store.get('st', '待處理'), date: ymd(new Date()), q: '' };
 let gal = [], gi = 0;
 
 const photoUrl = (id, w) => DEMO ? id : 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w' + w;
@@ -116,14 +117,14 @@ function demoData() {
   const mk = (s, cust, maker, grp, p, c, u, ago, extra) => Object.assign({ order_no: P + s, customer: cust, maker, grp,
     ocr_pickers: p, ocr_checkers: c, ocr_unsure: u, pickers: null, checkers: null, cai: '', ship_no: '', status: '待處理',
     photo_ids: [fakePhoto(P + s, cust, p || '?', c || '?', maker)], extra_photo_ids: [], sender: '衣庫-Lily',
-    first_at: new Date(Date.now() - ago * 60000).toISOString() }, extra || {});
+    first_at: new Date(Date.now() - ago * 60000).toISOString(), wh: ago > 60 ? '大倉' : '總倉' }, extra || {});
   [mk('301', '榮昌茂企業有限公司', 'Apple', '獨立', 'Eric', 'Andy', '', 180, { cai: '1x2', ship_no: '905512330871', status: '已處理' }),
    mk('314', '新盛衣業有限公司', 'Winnie', 'B', 'Bill、Joan', 'Henry', 'Mio', 95, { photo_ids: [fakePhoto(P + '314', '新盛衣業有限公司', 'Bill', 'Henry', 'Winnie'), fakePhoto(P + '314', '新盛衣業有限公司', 'Joan', 'Mio', 'Winnie')] }),
    mk('318', '匯雅企業社', 'Rita', 'B', 'Anna', '', '', 40),
    mk('322', '爽動有限公司', 'Nina', 'A', '', '', 'Jack、Grace', 12),
    mk('325', '晨光運動用品社', 'Tina', 'A', 'David', 'Luna', '', 4)].forEach(o => rows.set(o.order_no, o));
   const pf = fakePhoto('？', '（單號看不清楚）', '?', '?', '?');
-  pend.set(pf, { file_id: pf, sender: '衣庫-Lily', received_at: new Date(Date.now() - 20 * 60000).toISOString(), resolved_to: null });
+  pend.set(pf, { file_id: pf, sender: '衣庫-Lily', received_at: new Date(Date.now() - 20 * 60000).toISOString(), resolved_to: null, wh: '總倉' });
 }
 
 /* ---------- 資料 ---------- */
@@ -183,14 +184,16 @@ function shell() {
   <header><h1>出貨底單查詢</h1><span class="live${DEMO ? '' : ' off'}" id="live"><i></i><span>${DEMO ? '展示模式' : '連線中…'}</span></span>
   <label style="font-size:14px;display:flex;gap:6px;align-items:center">我是 <select id="me"><option value="">（請選擇）</option>${Object.entries(CS_GROUPS).map(([g, ns]) => `<optgroup label="${g === '獨立' ? '其他' : g + ' 組'}">${ns.map(n => `<option${F.me === n ? ' selected' : ''}>${n}</option>`).join('')}</optgroup>`).join('')}</select></label>
   ${DEMO ? '' : '<button class="btn sm" id="out">登出</button>'}</header>
-  <div class="bar"><div class="seg" id="grp">${['我的單', '全部', 'A', 'B', '獨立'].map(g => `<button class="chip${F.grp === g ? ' on' : ''}" data-g="${g}">${g === 'A' || g === 'B' ? g + ' 組' : g === '獨立' ? 'Apple' : g}</button>`).join('')}</div>
-  <div class="seg" id="st">${['待處理', '已處理', '全部'].map(s => `<button class="chip${F.st === s ? ' on' : ''}" data-s="${s}">${s}</button>`).join('')}</div>
+  <div class="bar"><div class="seg" id="wh">${['全部', ...WAREHOUSES].map(w => `<button class="chip${F.wh === w ? ' on' : ''}" data-w="${w}">${w === '全部' ? '全部倉' : w}</button>`).join('')}</div>
+  <div class="seg" id="grp">${['我的單', '全部', 'A', 'B', '獨立'].map(g => `<button class="chip${F.grp === g ? ' on' : ''}" data-g="${g}">${g === 'A' || g === 'B' ? g + ' 組' : g === '獨立' ? 'Apple' : g === '全部' ? '全部組' : g}</button>`).join('')}</div>
+  <div class="seg" id="st">${['待處理', '已處理', '全部'].map(s => `<button class="chip${F.st === s ? ' on' : ''}" data-s="${s}">${s === '全部' ? '全部狀態' : s}</button>`).join('')}</div>
   <input type="date" id="date" value="${F.date}" aria-label="日期">
   <input type="search" id="q" placeholder="搜尋單號或客戶名稱（會找所有日期）" value="${esc(F.q)}"></div>
   <main><div class="err" id="err" role="alert"></div><div id="pend"></div><p class="info" id="info"></p><div class="grid" id="grid"></div></main>`;
 }
 function visible() {
   return [...rows.values()].filter(o => {
+    if (F.wh !== '全部' && !list(o.wh).includes(F.wh)) return false;
     if (F.st === '待處理' && isDone(o)) return false;
     if (F.st === '已處理' && !isDone(o)) return false;
     if (F.grp === '我的單') return F.me && o.maker === F.me;
@@ -209,7 +212,7 @@ function card(o) {
   return `<article class="card${done ? ' done' : ''}${isNew ? ' new' : ''}" data-no="${o.order_no}">
   <div class="ch"><b>${esc(String(o.order_no).split('-')[0])}</b><time>${hm(o.first_at)}</time></div>
   <div class="cust">${esc(o.customer) || '<span class="ocr">客戶名稱未辨識</span>'}</div>
-  <span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span>${String(o.order_no).includes('-') ? '<span class="tag">自製單</span>' : ''}<span class="tag ${done ? 'st' : 'wait'}">${done ? '已處理' : '待處理'}</span>${o.note ? `<span class="tag">${esc(o.note)}</span>` : ''}
+  ${o.wh ? `<span class="tag">${esc(o.wh)}</span>` : ''}<span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span>${String(o.order_no).includes('-') ? '<span class="tag">自製單</span>' : ''}<span class="tag ${done ? 'st' : 'wait'}">${done ? '已處理' : '待處理'}</span>${o.note ? `<span class="tag">${esc(o.note)}</span>` : ''}
   <dl><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>覆核</dt><dd>${staffChips(ck)}</dd></dl>
   ${manual ? `<div class="ocr">已由 ${esc(o.edited_by || '客服')} 確認（辨識結果：揀貨 ${esc(o.ocr_pickers || '—')}／覆核 ${esc(o.ocr_checkers || '—')}）</div>` : ''}
   ${un.length ? `<div class="uns"><b>待確認人員</b>：看照片後點選他的角色${un.map(n => `<div class="row">${esc(n)}<button class="btn sm" data-as="pickers" data-n="${esc(n)}">是揀貨</button><button class="btn sm" data-as="checkers" data-n="${esc(n)}">是覆核</button></div>`).join('')}</div>` : ''}
@@ -225,10 +228,10 @@ function card(o) {
 }
 function render() {
   if (!$('grid')) return;
-  const p = [...pend.values()];
-  $('pend').innerHTML = p.length ? `<section class="pend"><h2>讀不到單號的照片（${p.length}）</h2>${p.map(x => `<div class="pi" data-fid="${esc(x.file_id)}"><button class="th" data-pp="${esc(x.file_id)}" aria-label="看照片"><img loading="lazy" src="${esc(photoUrl(x.file_id, 300))}" alt=""></button><div style="flex:1 1 200px"><div class="ocr">${esc(x.sender || '')} · ${hm(x.received_at)}</div><div class="act" style="margin-top:4px"><input placeholder="輸入單號（今天的單打 3 碼）" inputmode="numeric" style="flex:1 1 160px"><button class="btn sm pri" data-res="1">對應</button></div><div class="err"></div></div></div>`).join('')}</section>` : '';
+  const p = [...pend.values()].filter(x => F.wh === '全部' || !x.wh || x.wh === F.wh);
+  $('pend').innerHTML = p.length ? `<section class="pend"><h2>讀不到單號的照片（${p.length}）</h2>${p.map(x => `<div class="pi" data-fid="${esc(x.file_id)}"><button class="th" data-pp="${esc(x.file_id)}" aria-label="看照片"><img loading="lazy" src="${esc(photoUrl(x.file_id, 300))}" alt=""></button><div style="flex:1 1 200px"><div class="ocr">${x.wh ? esc(x.wh) + ' · ' : ''}${esc(x.sender || '')} · ${hm(x.received_at)}</div><div class="act" style="margin-top:4px"><input placeholder="輸入單號（今天的單打 3 碼）" inputmode="numeric" style="flex:1 1 160px"><button class="btn sm pri" data-res="1">對應</button></div><div class="err"></div></div></div>`).join('')}</section>` : '';
   const v = visible();
-  $('info').textContent = F.q.trim() ? `搜尋「${F.q.trim()}」：${v.length} 筆` : `${F.date}　${F.grp === '我的單' ? (F.me ? F.me + ' 的單' : '請先在右上角選「我是」') : F.grp === '全部' ? '全部' : F.grp === '獨立' ? 'Apple 的單' : F.grp + ' 組'}・${F.st}：${v.length} 筆`;
+  $('info').textContent = F.q.trim() ? `搜尋「${F.q.trim()}」：${v.length} 筆` : `${F.date}　${F.wh === '全部' ? '' : F.wh + '・'}${F.grp === '我的單' ? (F.me ? F.me + ' 的單' : '請先在右上角選「我是」') : F.grp === '全部' ? '全部' : F.grp === '獨立' ? 'Apple 的單' : F.grp + ' 組'}・${F.st}：${v.length} 筆`;
   const keep = document.activeElement && document.activeElement.closest('.card') ? null : 1;
   $('grid').innerHTML = v.length ? v.map(card).join('') : `<div class="empty">${F.grp === '我的單' && !F.me ? '請先在右上角選擇「我是」' : '沒有符合的單'}</div>`;
   v.forEach(o => seen.add(o.order_no + o.updated_at)); first = false;
@@ -243,6 +246,7 @@ function bind() {
   app.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'out') { await db.auth.signOut(); location.reload(); return; }
+    if (b.dataset.w) { F.wh = b.dataset.w; store.set('wh', F.wh); b.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b)); render(); return; }
     if (b.dataset.g) { F.grp = b.dataset.g; store.set('grp', F.grp); b.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b)); render(); return; }
     if (b.dataset.s) { F.st = b.dataset.s; store.set('st', F.st); b.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b)); render(); return; }
     if (b.dataset.pp) { openLB([photoUrl(b.dataset.pp, 2000)], 0); return; }
