@@ -67,6 +67,12 @@ dt{color:var(--mute)}dd{margin:0}
 .pi .th{width:110px;height:110px}
 .pf{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}
 .pf select.cs{flex:1 1 260px;max-width:100%}
+.adm{margin-top:10px;border-top:2px solid #d93025;padding-top:10px}
+.adm h3{font-size:14px;color:#d93025;margin:0 0 6px}
+.adm .ed{margin-top:4px}.adm .phs{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.adm .phs div{display:grid;gap:4px;justify-items:center;font-size:12px}
+.btn.danger{background:#d93025;border-color:#d93025;color:#fff}
+.admtag{background:#d93025;color:#fff;border-radius:6px;padding:2px 8px;font-size:13px}
 .nb{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.nb[hidden]{display:none}.nb input{flex:1 1 200px}
 .pi:first-of-type{border-top:0}
 .empty{color:var(--mute);border:1px dashed var(--line);border-radius:12px;padding:24px;text-align:center}
@@ -105,7 +111,8 @@ const store = { get(k, d) { try { const v = localStorage.getItem('ship-' + k); r
 
 let db = null, rows = new Map(), pend = new Map(), seen = new Set(), live = false, first = true;
 let F = { wh: store.get('wh', '全部'), me: store.get('me', ''), grp: store.get('grp', '全部'), st: store.get('st', '待處理'), date: ymd(new Date()), q: '' };
-let gal = [], gi = 0;
+let gal = [], gi = 0, isAdmin = false;
+const ADM = new Set(), DELASK = new Set();
 
 const photoUrl = (id, w) => DEMO ? id : 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w' + w;
 const photosOf = o => [...(o.photo_ids || []), ...(o.extra_photo_ids || [])];
@@ -146,6 +153,7 @@ async function loadAll() {
 }
 function subscribe() {
   db.channel('ship').on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, p => {
+    if (p.eventType === 'DELETE') { const k = p.old && p.old.order_no; if (k) { rows.delete(k); dayCache.delete(String(k).slice(0, 8)); render(); } return; }
     const r = p.new; if (!r || !r.order_no) return;
     dayCache.delete(String(r.order_no).slice(0, 8));
     if (F.q.trim() || ymd(new Date(r.first_at)) === F.date || rows.has(r.order_no)) { rows.set(r.order_no, r); render(); }
@@ -228,7 +236,7 @@ function shell() {
   $('app').innerHTML = `${DEMO ? '<div class="demo">展示模式：目前是假資料，填入 Supabase 設定後就會顯示真的訂單。修改只存在這個畫面，重新整理就會還原。</div>' : ''}
   <header><h1>出貨底單查詢</h1><span class="live${DEMO ? '' : ' off'}" id="live"><i></i><span>${DEMO ? '展示模式' : '連線中…'}</span></span>
   <label style="font-size:14px;display:flex;gap:6px;align-items:center">我是 <select id="me"><option value="">（請選擇）</option>${Object.entries(CS_GROUPS).map(([g, ns]) => `<optgroup label="${g === '獨立' ? '其他' : g + ' 組'}">${ns.map(n => `<option${F.me === n ? ' selected' : ''}>${n}</option>`).join('')}</optgroup>`).join('')}</select></label>
-  ${DEMO ? '' : '<button class="btn sm" id="out">登出</button>'}</header>
+  ${isAdmin ? '<span class="admtag">管理者</span>' : ''}${DEMO ? '' : '<button class="btn sm" id="out">登出</button>'}</header>
   <div class="bar"><div class="seg" id="wh">${['全部', ...WAREHOUSES].map(w => `<button class="chip${F.wh === w ? ' on' : ''}" data-w="${w}">${w === '全部' ? '全部倉' : w}</button>`).join('')}</div>
   <div class="seg" id="grp">${['我的單', '全部', 'A', 'B', '獨立'].map(g => `<button class="chip${F.grp === g ? ' on' : ''}" data-g="${g}">${g === 'A' || g === 'B' ? g + ' 組' : g === '獨立' ? 'Apple' : g === '全部' ? '全部組' : g}</button>`).join('')}</div>
   <div class="seg" id="st">${['待處理', '已處理', '全部'].map(s => `<button class="chip${F.st === s ? ' on' : ''}" data-s="${s}">${s === '全部' ? '全部狀態' : s}</button>`).join('')}</div>
@@ -267,7 +275,47 @@ function card(o) {
     <label>覆核<input list="staffL" data-f="checkers" value="${esc(ck.join('、'))}" placeholder="多人用、分隔"></label>
   </div>
   <div class="act"><button class="btn pri sm" data-save="1">儲存</button>
-  <button class="btn sm" data-done="1">${done ? '改回待處理' : '已處理'}</button><span class="saved" aria-live="polite"></span></div></article>`;
+  <button class="btn sm" data-done="1">${done ? '改回待處理' : '已處理'}</button>${isAdmin ? `<button class="btn sm" data-adm="1">${ADM.has(o.order_no) ? '收起管理' : '管理'}</button>` : ''}<span class="saved" aria-live="polite"></span></div>
+  ${isAdmin && ADM.has(o.order_no) ? adminPanel(o, ph) : ''}</article>`;
+}
+function adminPanel(o, ph) {
+  const whs = ['', ...WAREHOUSES, WAREHOUSES.slice().reverse().join('、')];
+  return `<div class="adm"><h3>管理者：修改或刪除這筆訂單</h3>
+  <div class="ed"><label>客戶名稱<input data-a="customer" value="${esc(o.customer)}"></label>
+  <label>製單<select data-a="maker"><option value="">（未指定）</option>${MAKERS.map(n => `<option${o.maker === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+  <label>倉別<select data-a="wh">${whs.map(w => `<option value="${w}"${(o.wh || '') === w ? ' selected' : ''}>${w || '（未指定）'}</option>`).join('')}</select></label></div>
+  <div class="act"><button class="btn sm pri" data-asave="1">儲存基本資料</button></div>
+  <div class="phs">${ph.map((id, i) => `<div><button class="th" data-ph="${i}" aria-label="看第 ${i + 1} 張"><img loading="lazy" src="${esc(photoUrl(id, 300))}" alt=""></button><button class="btn sm" data-unph="${i}">移回無法辨識區</button></div>`).join('')}</div>
+  <div class="act">${DELASK.has(o.order_no) ? `<span style="color:#d93025;font-size:14px">確定刪除？照片會移回無法辨識區重新歸類。</span><button class="btn sm danger" data-adel2="1">確定刪除</button><button class="btn sm" data-adelno="1">取消</button>` : `<button class="btn sm danger" data-adel="1">刪除這筆訂單</button>`}</div>
+  <div class="err"></div></div>`;
+}
+async function backToPending(o, ids) {
+  const recs = ids.map(id => ({ file_id: id, sender: o.sender || null, received_at: o.first_at, wh: list(o.wh)[0] || null, resolved_to: null }));
+  if (DEMO) { recs.forEach(r => pend.set(r.file_id, r)); return ''; }
+  const r = await db.from('unmatched').upsert(recs, { onConflict: 'file_id' });
+  return r.error ? r.error.message : '';
+}
+async function adminAct(c, o, b) {
+  const err = m => { const e = c.querySelector('.adm .err'); if (e) e.textContent = m; };
+  if (b.dataset.asave) {
+    const patch = {}; c.querySelectorAll('[data-a]').forEach(i => { patch[i.dataset.a] = i.value.trim() || null; });
+    patch.grp = groupOf(patch.maker) || null;
+    if (await save(o.order_no, patch)) { const s2 = document.querySelector(`[data-no="${o.order_no}"] .saved`); if (s2) s2.textContent = '已儲存'; }
+    return;
+  }
+  if (b.dataset.unph) {
+    const id = photosOf(o)[+b.dataset.unph]; if (!id) return;
+    const m = await backToPending(o, [id]); if (m) return err('失敗：' + m);
+    await save(o.order_no, { photo_ids: (o.photo_ids || []).filter(x => x !== id), extra_photo_ids: (o.extra_photo_ids || []).filter(x => x !== id) });
+    return;
+  }
+  if (b.dataset.adel) { DELASK.add(o.order_no); render(); return; }
+  if (b.dataset.adelno) { DELASK.delete(o.order_no); render(); return; }
+  if (b.dataset.adel2) {
+    const m = await backToPending(o, photosOf(o)); if (m) return err('失敗：' + m);
+    if (!DEMO) { const r = await db.from('orders').delete().eq('order_no', o.order_no); if (r.error) return err('刪除失敗：' + r.error.message); }
+    rows.delete(o.order_no); DELASK.delete(o.order_no); ADM.delete(o.order_no); dayCache.clear(); render();
+  }
 }
 function render() {
   if (!$('grid')) return;
@@ -314,6 +362,8 @@ function bind() {
       if (await save(o.order_no, patch)) { const s = document.querySelector(`[data-no="${o.order_no}"] .saved`); if (s) s.textContent = '已儲存'; }
       return;
     }
+    if (b.dataset.adm) { ADM.has(o.order_no) ? ADM.delete(o.order_no) : ADM.add(o.order_no); DELASK.delete(o.order_no); render(); return; }
+    if (isAdmin && (b.dataset.asave || b.dataset.unph || b.dataset.adel || b.dataset.adel2 || b.dataset.adelno)) { await adminAct(c, o, b); return; }
     if (b.dataset.done) { await save(o.order_no, { status: isDone(o) ? '待處理' : '已處理' }); }
   });
   app.addEventListener('change', e => {
@@ -352,7 +402,11 @@ function loginView() {
     start();
   });
 }
-async function start() { shell(); bind(); await loadAll(); if (!DEMO) subscribe(); }
+async function start() {
+  if (DEMO) isAdmin = true;
+  else { const r = await db.from('admins').select('email'); isAdmin = !r.error && (r.data || []).length > 0; }
+  shell(); bind(); await loadAll(); if (!DEMO) subscribe();
+}
 
 (async () => {
   if (DEMO) { demoData(); start(); return; }
