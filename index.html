@@ -103,6 +103,7 @@ let gal = [], gi = 0;
 
 const photoUrl = (id, w) => DEMO ? id : 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w' + w;
 const photosOf = o => [...(o.photo_ids || []), ...(o.extra_photo_ids || [])];
+const isDone = o => o.status === '已處理' || o.status === '已建託運單';
 const eff = (o, k) => o[k] != null && o[k] !== '' ? o[k] : (o['ocr_' + k] || '');
 
 /* ---------- 展示模式假資料 ---------- */
@@ -113,10 +114,10 @@ function fakePhoto(no, cust, a, b, maker) {
 function demoData() {
   const d = new Date(), P = String(d.getFullYear()) + pad(d.getMonth() + 1) + pad(d.getDate());
   const mk = (s, cust, maker, grp, p, c, u, ago, extra) => Object.assign({ order_no: P + s, customer: cust, maker, grp,
-    ocr_pickers: p, ocr_checkers: c, ocr_unsure: u, pickers: null, checkers: null, cai: '', ship_no: '', status: '待建託運單',
+    ocr_pickers: p, ocr_checkers: c, ocr_unsure: u, pickers: null, checkers: null, cai: '', ship_no: '', status: '待處理',
     photo_ids: [fakePhoto(P + s, cust, p || '?', c || '?', maker)], extra_photo_ids: [], sender: '衣庫-Lily',
     first_at: new Date(Date.now() - ago * 60000).toISOString() }, extra || {});
-  [mk('301', '榮昌茂企業有限公司', 'Apple', '獨立', 'Eric', 'Andy', '', 180, { cai: '1x2', ship_no: '905512330871', status: '已建託運單' }),
+  [mk('301', '榮昌茂企業有限公司', 'Apple', '獨立', 'Eric', 'Andy', '', 180, { cai: '1x2', ship_no: '905512330871', status: '已處理' }),
    mk('314', '新盛衣業有限公司', 'Winnie', 'B', 'Bill、Joan', 'Henry', 'Mio', 95, { photo_ids: [fakePhoto(P + '314', '新盛衣業有限公司', 'Bill', 'Henry', 'Winnie'), fakePhoto(P + '314', '新盛衣業有限公司', 'Joan', 'Mio', 'Winnie')] }),
    mk('318', '匯雅企業社', 'Rita', 'B', 'Anna', '', '', 40),
    mk('322', '爽動有限公司', 'Nina', 'A', '', '', 'Jack、Grace', 12),
@@ -164,7 +165,7 @@ async function resolvePhoto(fid, input) {
   if (!o && !DEMO) { const r = await db.from('orders').select('*').eq('order_no', no).maybeSingle(); o = r.data; }
   if (DEMO) {
     if (o) o.extra_photo_ids = [...(o.extra_photo_ids || []), fid];
-    else rows.set(no, { order_no: no, customer: '', maker: '', grp: '', photo_ids: [], extra_photo_ids: [fid], status: '待建託運單', first_at: p.received_at, note: '客服手動對應單號' });
+    else rows.set(no, { order_no: no, customer: '', maker: '', grp: '', photo_ids: [], extra_photo_ids: [fid], status: '待處理', first_at: p.received_at, note: '客服手動對應單號' });
   } else {
     const res = o ? await db.from('orders').update({ extra_photo_ids: [...(o.extra_photo_ids || []), fid], updated_at: new Date().toISOString(), edited_by: F.me || null }).eq('order_no', no)
       : await db.from('orders').insert({ order_no: no, extra_photo_ids: [fid], first_at: p.received_at, note: '客服手動對應單號', edited_by: F.me || null });
@@ -183,14 +184,15 @@ function shell() {
   <label style="font-size:14px;display:flex;gap:6px;align-items:center">我是 <select id="me"><option value="">（請選擇）</option>${Object.entries(CS_GROUPS).map(([g, ns]) => `<optgroup label="${g === '獨立' ? '其他' : g + ' 組'}">${ns.map(n => `<option${F.me === n ? ' selected' : ''}>${n}</option>`).join('')}</optgroup>`).join('')}</select></label>
   ${DEMO ? '' : '<button class="btn sm" id="out">登出</button>'}</header>
   <div class="bar"><div class="seg" id="grp">${['我的單', '全部', 'A', 'B', '獨立'].map(g => `<button class="chip${F.grp === g ? ' on' : ''}" data-g="${g}">${g === 'A' || g === 'B' ? g + ' 組' : g === '獨立' ? 'Apple' : g}</button>`).join('')}</div>
-  <div class="seg" id="st">${['待處理', '全部'].map(s => `<button class="chip${F.st === s ? ' on' : ''}" data-s="${s}">${s}</button>`).join('')}</div>
+  <div class="seg" id="st">${['待處理', '已處理', '全部'].map(s => `<button class="chip${F.st === s ? ' on' : ''}" data-s="${s}">${s}</button>`).join('')}</div>
   <input type="date" id="date" value="${F.date}" aria-label="日期">
   <input type="search" id="q" placeholder="搜尋單號或客戶名稱（會找所有日期）" value="${esc(F.q)}"></div>
   <main><div class="err" id="err" role="alert"></div><div id="pend"></div><p class="info" id="info"></p><div class="grid" id="grid"></div></main>`;
 }
 function visible() {
   return [...rows.values()].filter(o => {
-    if (F.st === '待處理' && o.status === '已建託運單') return false;
+    if (F.st === '待處理' && isDone(o)) return false;
+    if (F.st === '已處理' && !isDone(o)) return false;
     if (F.grp === '我的單') return F.me && o.maker === F.me;
     if (F.grp !== '全部') return o.grp === F.grp;
     return true;
@@ -202,11 +204,11 @@ function card(o) {
   const un = list(o.ocr_unsure).filter(n => !pk.includes(n) && !ck.includes(n));
   const manual = (o.pickers != null && o.pickers !== '') || (o.checkers != null && o.checkers !== '');
   const isNew = !first && !seen.has(o.order_no + o.updated_at);
-  const done = o.status === '已建託運單';
+  const done = isDone(o);
   return `<article class="card${done ? ' done' : ''}${isNew ? ' new' : ''}" data-no="${o.order_no}">
   <div class="ch"><b>${o.order_no}</b><time>${hm(o.first_at)}</time></div>
   <div class="cust">${esc(o.customer) || '<span class="ocr">客戶名稱未辨識</span>'}</div>
-  <span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span><span class="tag ${done ? 'st' : 'wait'}">${esc(o.status || '待建託運單')}</span>${o.note ? `<span class="tag">${esc(o.note)}</span>` : ''}
+  <span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span><span class="tag ${done ? 'st' : 'wait'}">${done ? '已處理' : '待處理'}</span>${o.note ? `<span class="tag">${esc(o.note)}</span>` : ''}
   <dl><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>覆核</dt><dd>${staffChips(ck)}</dd></dl>
   ${manual ? `<div class="ocr">已由 ${esc(o.edited_by || '客服')} 確認（辨識結果：揀貨 ${esc(o.ocr_pickers || '—')}／覆核 ${esc(o.ocr_checkers || '—')}）</div>` : ''}
   ${un.length ? `<div class="uns"><b>待確認人員</b>：看照片後點選他的角色${un.map(n => `<div class="row">${esc(n)}<button class="btn sm" data-as="pickers" data-n="${esc(n)}">是揀貨</button><button class="btn sm" data-as="checkers" data-n="${esc(n)}">是覆核</button></div>`).join('')}</div>` : ''}
@@ -218,7 +220,7 @@ function card(o) {
     <label>託運單號<input data-f="ship_no" value="${esc(o.ship_no)}" inputmode="numeric"></label>
   </div>
   <div class="act"><button class="btn pri sm" data-save="1">儲存</button>
-  <button class="btn sm" data-done="1">${done ? '改回待建託運單' : '託運單已建立'}</button><span class="saved" aria-live="polite"></span></div></article>`;
+  <button class="btn sm" data-done="1">${done ? '改回待處理' : '已處理'}</button><span class="saved" aria-live="polite"></span></div></article>`;
 }
 function render() {
   if (!$('grid')) return;
@@ -260,7 +262,7 @@ function bind() {
       if (await save(o.order_no, patch)) { const s = document.querySelector(`[data-no="${o.order_no}"] .saved`); if (s) s.textContent = '已儲存'; }
       return;
     }
-    if (b.dataset.done) { await save(o.order_no, { status: o.status === '已建託運單' ? '待建託運單' : '已建託運單' }); }
+    if (b.dataset.done) { await save(o.order_no, { status: isDone(o) ? '待處理' : '已處理' }); }
   });
   app.addEventListener('change', e => {
     const t = e.target;
