@@ -54,6 +54,7 @@ dt{color:var(--mute)}dd{margin:0}
 .uns b{color:var(--coral)}.uns .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px}
 .thumbs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .th{width:86px;height:86px;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:var(--soft);cursor:zoom-in;padding:0;position:relative}
+.th.broken::after{content:'照片載入失敗';position:absolute;inset:0;display:grid;place-items:center;font-size:12px;color:#d93025;background:var(--soft);text-align:center;padding:4px}
 .th img{width:100%;height:100%;object-fit:cover;display:block}
 .th i{position:absolute;inset:auto 0 0 0;font:11px/1.6 Inter;background:rgba(0,0,0,.55);color:#fff;font-style:normal}
 .ed{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:8px}
@@ -100,7 +101,7 @@ dt{color:var(--mute)}dd{margin:0}
 </head>
 <body>
 <div id="app"></div>
-<div class="lb" id="lb"><div class="ctl"><button class="btn" id="lbl" aria-label="向左轉">↺ 左轉</button><button class="btn" id="lbr" aria-label="向右轉">↻ 右轉</button><button class="btn" id="lbp">上一張</button><button class="btn" id="lbn">下一張</button><button class="btn" id="lbx">關閉</button></div><img id="lbi" alt="揀貨單照片"><canvas id="lbc" hidden></canvas></div>
+<div class="lb" id="lb"><div class="ctl"><button class="btn" id="lbl" aria-label="向左轉">↺ 左轉</button><button class="btn" id="lbr" aria-label="向右轉">↻ 右轉</button><button class="btn" id="lbp">上一張</button><button class="btn" id="lbn">下一張</button><a class="btn" id="lbd" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">在雲端硬碟開啟</a><button class="btn" id="lbx">關閉</button></div><img id="lbi" alt="揀貨單照片"><canvas id="lbc" hidden></canvas></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
 {
@@ -127,6 +128,14 @@ let gal = [], gi = 0, isAdmin = false;
 const ADM = new Set(), DELASK = new Set();
 
 const photoUrl = (id, w) => DEMO ? id : 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w' + w;
+// 照片載入失敗時：先換另一個 Google 圖片網址再試一次，還是不行就顯示提示
+const altUrl = u => { const m = String(u).match(/[?&]id=([^&]+).*?sz=w(\d+)/); return m ? `https://lh3.googleusercontent.com/d/${m[1]}=w${m[2]}` : ''; };
+const driveView = u => { const m = String(u).match(/(?:[?&]id=|\/d\/)([A-Za-z0-9_-]{10,})/); return m ? `https://drive.google.com/file/d/${m[1]}/view` : ''; };
+document.addEventListener('error', e => {
+  const img = e.target; if (!(img instanceof HTMLImageElement) || DEMO) return;
+  if (!img.dataset.retry) { const a = altUrl(img.src); if (a) { img.dataset.retry = '1'; img.src = a; return; } }
+  if (img.closest('.th')) { const t = img.closest('.th'); t.classList.add('broken'); t.title = '照片載入失敗'; }
+}, true);
 const photosOf = o => [...(o.photo_ids || []), ...(o.extra_photo_ids || [])];
 const isDone = o => o.status === '已處理' || o.status === '已建託運單';
 const eff = (o, k) => o[k] != null && o[k] !== '' ? o[k] : (o['ocr_' + k] || '');
@@ -359,7 +368,9 @@ const ROT = new Map();
 function showLB() {
   const img = $('lbi');
   img.onload = drawRot;
+  delete img.dataset.retry;
   img.src = gal[gi];
+  const dv = driveView(gal[gi]), lbd = $('lbd'); lbd.hidden = !dv; if (dv) lbd.href = dv;
   $('lb').classList.remove('z'); $('lbp').disabled = gi <= 0; $('lbn').disabled = gi >= gal.length - 1;
   if (img.complete && img.naturalWidth) drawRot();
 }
