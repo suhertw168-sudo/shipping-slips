@@ -315,7 +315,9 @@ async function adminAct(c, o, b) {
   if (b.dataset.asave) {
     const patch = {}; c.querySelectorAll('[data-a]').forEach(i => { patch[i.dataset.a] = i.value.trim() || null; });
     patch.grp = groupOf(patch.maker) || null;
+    ADM.delete(o.order_no); DELASK.delete(o.order_no);   // 儲存後自動收合管理區
     if (await save(o.order_no, patch)) { const s2 = document.querySelector(`[data-no="${o.order_no}"] .saved`); if (s2) s2.textContent = '已儲存'; }
+    else ADM.add(o.order_no);
     return;
   }
   if (b.dataset.unph) {
