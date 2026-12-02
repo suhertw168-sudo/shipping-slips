@@ -295,6 +295,7 @@ function card(o) {
   ${un.length ? `<div class="uns"><b>待確認人員</b>：看照片後點選他的角色${un.map(n => `<div class="row">${esc(n)}<button class="btn sm" data-as="pickers" data-n="${esc(n)}">是揀貨</button><button class="btn sm" data-as="checkers" data-n="${esc(n)}">是覆核</button></div>`).join('')}</div>` : ''}
   <div class="thumbs">${ph.map((id, i) => `<button class="th" data-ph="${i}" aria-label="看第 ${i + 1} 張照片"><img loading="lazy" src="${esc(photoUrl(id, 300))}" alt=""><i>${i + 1}/${ph.length}</i></button>`).join('') || '<span class="ocr">沒有照片</span>'}</div>
   <div class="ed">
+    <label class="full">客戶名稱<input data-f="customer" value="${esc(o.customer)}" placeholder="辨識錯誤可直接修改"></label>
     <label>揀貨<input list="staffL" data-f="pickers" value="${esc(pk.join('、'))}" placeholder="多人用、分隔"></label>
     <label>覆核<input list="staffL" data-f="checkers" value="${esc(ck.join('、'))}" placeholder="多人用、分隔"></label>
   </div>
@@ -304,9 +305,8 @@ function card(o) {
 }
 function adminPanel(o, ph) {
   const whs = ['', ...WAREHOUSES, WAREHOUSES.slice().reverse().join('、')];
-  return `<div class="adm"><h3>管理者：修改或刪除這筆訂單</h3>
-  <div class="ed"><label>客戶名稱<input data-a="customer" value="${esc(o.customer)}"></label>
-  <label>製單<select data-a="maker"><option value="">（未指定）</option>${MAKERS.map(n => `<option${o.maker === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+  return `<div class="adm"><h3>管理者：修改製單、倉別，或刪除這筆訂單</h3>
+  <div class="ed"><label>製單<select data-a="maker"><option value="">（未指定）</option>${MAKERS.map(n => `<option${o.maker === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
   <label>倉別<select data-a="wh">${whs.map(w => `<option value="${w}"${(o.wh || '') === w ? ' selected' : ''}>${w || '（未指定）'}</option>`).join('')}</select></label></div>
   <div class="act"><button class="btn sm pri" data-asave="1">儲存基本資料</button></div>
   <div class="phs">${ph.map((id, i) => `<div><button class="th" data-ph="${i}" aria-label="看第 ${i + 1} 張"><img loading="lazy" src="${esc(photoUrl(id, 300))}" alt=""></button><button class="btn sm" data-unph="${i}">移回無法辨識區</button></div>`).join('')}</div>
