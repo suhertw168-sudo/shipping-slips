@@ -350,7 +350,7 @@ function render() {
   const showPend = F.st === '無法辨識';
   $('grid').hidden = showPend;
   $('pend').innerHTML = !showPend ? '' : !p.length ? '<div class="empty">目前沒有無法辨識的照片</div>' : `<section class="pend"><h2>無法辨識區（${p.length}）</h2><p class="hint">系統讀不出單號的照片。點照片放大確認後，用單號或客戶名稱搜尋，點選正確的訂單再按「歸類」。</p>${p.map(x => { const st = pstate(x); return `<div class="pi" data-fid="${esc(x.file_id)}"><button class="th" data-pp="${esc(x.file_id)}" aria-label="看照片"><img loading="lazy" src="${esc(photoUrl(x.file_id, 300))}" alt=""></button><div style="flex:1 1 300px"><div class="ocr">${x.wh ? esc(x.wh) + ' · ' : ''}${esc(x.sender || '')} · ${hm(x.received_at)} 收到</div>
-    <div class="pf"><input class="qn" placeholder="搜尋單號（例：301 或 20261202）" inputmode="numeric" value="${esc(st.qn)}"><input class="qc" placeholder="搜尋客戶名稱" value="${esc(st.qc)}"><button class="btn sm pri" data-res="1">歸類</button></div>
+    <div class="pf"><input class="qn" placeholder="搜尋單號（例：301 或 20261202）" inputmode="numeric" value="${esc(st.qn)}"><input class="qc" placeholder="搜尋客戶名稱" value="${esc(st.qc)}"><button class="btn sm pri" data-res="1">歸類</button>${isAdmin ? '<button class="btn sm" data-drop="1" title="照片已失效或重複，從無法辨識區移除">移除</button>' : ''}</div>
     <div class="rl">${resultHtml(st)}</div>
     <div class="nb"${st.sel === '__new' ? '' : ' hidden'}><input type="date" class="pd" value="${st.date}" aria-label="日期"><input class="nc" placeholder="客戶名稱（照單上第二行）" value="${esc(st.cust)}"><select class="nm" aria-label="製單"><option value="">製單人員</option>${MAKERS.map(n => `<option${st.maker === n ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="err"></div></div></div>`; }).join('')}</section>`;
@@ -404,6 +404,12 @@ function bind() {
     }
     if (b.dataset.pp) { openLB([photoUrl(b.dataset.pp, 2000)], 0); return; }
     const c = b.closest('.card'); const o = c && rows.get(c.dataset.no);
+    if (b.dataset.drop) {
+      const pi = b.closest('.pi'), fid = pi.dataset.fid;
+      if (!pi.dataset.ask) { pi.dataset.ask = '1'; b.textContent = '確定移除？'; b.classList.add('danger'); return; }
+      if (!DEMO) { const r = await db.from('unmatched').update({ resolved_to: '已移除' }).eq('file_id', fid); if (r.error) { pi.querySelector('.err').textContent = '移除失敗：' + r.error.message; return; } }
+      pend.delete(fid); PS.delete(fid); render(); return;
+    }
     if (b.dataset.res) { const pi = b.closest('.pi'); pi.querySelector('.err').textContent = ''; b.disabled = true; const msg = await resolvePhoto(pi.dataset.fid); b.disabled = false; if (msg) pi.querySelector('.err').textContent = msg; return; }
     if (!o) return;
     if (b.dataset.ph) { openLB(photosOf(o).map(id => photoUrl(id, 2000)), +b.dataset.ph); return; }
