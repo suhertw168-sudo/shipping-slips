@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>出貨底單查詢</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: quiet back-office tool for 客服, fast to scan
+   IDEA: the LINE photo pile turned into a sorted, searchable tray of slips
+   PICTURE: the live list itself, each card = one 揀貨單 with its photos
+   COLOUR and TYPE: deep green header, white cards, coral only for 待確認; Inter + Noto Sans TC
+   LAYOUT: sticky filter bar, pending-photo tray, then cards in a responsive grid */
+:root{color-scheme:light dark;--g:#00463c;--lime:#e6f5c8;--coral:#d9503a;
+--bg:light-dark(#f4f6f3,#0f1513);--card:light-dark(#fff,#18211e);--ink:light-dark(#14201c,#e7ede9);
+--mute:light-dark(#5d6b66,#9aaaa3);--line:light-dark(#dde3df,#2a3632);--soft:light-dark(#eef3ea,#1e2a26);--acc:light-dark(#00634f,#7fd9b8)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+header{background:var(--g);color:#fff;padding:14px max(4vw,14px);display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+header h1{font:700 22px/1.1 "Inter Tight","Noto Sans TC";margin:0;flex:1 1 auto}
+.live{font-size:13px;color:var(--lime);display:flex;align-items:center;gap:6px}
+.live i{width:9px;height:9px;border-radius:50%;background:#7c8;display:inline-block}.live.off i{background:#f87}
+header select,header .btn{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.3);color:#fff}
+header option{color:#000}
+.bar{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:10px max(4vw,14px);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bar input[type=search]{flex:1 1 220px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 14px;min-height:40px;cursor:pointer;font-size:15px}
+.chip.on{background:var(--g);border-color:var(--g);color:#fff}
+input,select{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 10px;min-height:42px;font-size:16px}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 14px;min-height:42px;cursor:pointer;font-weight:500}
+.btn.pri{background:var(--g);border-color:var(--g);color:#fff}.btn.sm{min-height:34px;padding:4px 10px;font-size:14px}
+.btn:focus-visible,.chip:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+main{padding:16px max(4vw,14px) 60px}
+.info{color:var(--mute);font-size:14px;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:14px;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card.done{opacity:.72}
+.card.new{animation:flash 2.4s ease-out}
+@keyframes flash{0%{box-shadow:0 0 0 4px var(--acc)}100%{box-shadow:0 0 0 0 transparent}}
+@media(prefers-reduced-motion:reduce){.card.new{animation:none}}
+.ch{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.ch b{font:600 19px Inter,monospace;letter-spacing:.02em}.ch time{font-size:13px;color:var(--mute);white-space:nowrap}
+.cust{font-weight:600;margin:2px 0 6px}
+.tag{display:inline-block;font-size:12px;border-radius:6px;padding:1px 8px;background:var(--soft);margin:0 4px 4px 0;white-space:nowrap}
+.tag.st{background:var(--lime);color:#0b3029}.tag.wait{background:var(--soft)}
+dl{display:grid;grid-template-columns:3.2em 1fr;gap:4px 8px;margin:8px 0;font-size:15px}
+dt{color:var(--mute)}dd{margin:0}
+.ocr{font-size:12px;color:var(--mute)}
+.uns{background:color-mix(in srgb,var(--coral) 12%,transparent);border:1px solid color-mix(in srgb,var(--coral) 40%,transparent);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:14px}
+.uns b{color:var(--coral)}.uns .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px}
+.thumbs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.th{width:86px;height:86px;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:var(--soft);cursor:zoom-in;padding:0;position:relative}
+.th img{width:100%;height:100%;object-fit:cover;display:block}
+.th i{position:absolute;inset:auto 0 0 0;font:11px/1.6 Inter;background:rgba(0,0,0,.55);color:#fff;font-style:normal}
+.ed{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:8px}
+.ed label{font-size:13px;color:var(--mute);display:grid;gap:2px}
+.ed .full{grid-column:1/-1}
+.act{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.saved{font-size:13px;color:var(--acc)}
+.pend{background:var(--card);border:1px dashed var(--coral);border-radius:12px;padding:12px 14px;margin-bottom:16px}
+.pend h2{font-size:16px;margin:0 0 8px;color:var(--coral)}
+.pi{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--line)}
+.pi:first-of-type{border-top:0}
+.empty{color:var(--mute);border:1px dashed var(--line);border-radius:12px;padding:24px;text-align:center}
+.login{max-width:360px;margin:12vh auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;display:grid;gap:12px}
+.err{color:var(--coral);font-size:14px;min-height:1.2em}
+.lb{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;z-index:9;overflow:auto}
+.lb.on{display:block}.lb img{display:block;max-width:100%;max-height:100vh;margin:auto;cursor:zoom-in}
+.lb.z img{max-width:none;max-height:none;cursor:zoom-out}
+.lb .ctl{position:fixed;top:10px;right:10px;display:flex;gap:8px;z-index:10}
+.demo{background:var(--lime);color:#0b3029;font-size:13px;padding:6px max(4vw,14px)}
+@media(max-width:600px){.ed{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="lb" id="lb"><div class="ctl"><button class="btn" id="lbp">上一張</button><button class="btn" id="lbn">下一張</button><button class="btn" id="lbx">關閉</button></div><img id="lbi" alt="揀貨單照片"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+{
+/* ===== 設定：填入 Supabase 的 Project URL 和 publishable（anon）key；留空就是展示模式 ===== */
+const CONFIG = { url: 'https://knbugeihnpghedoqlygt.supabase.co', key: 'sb_publishable_US-NByX4jWnWpCXdWI7oMg_ZCxlMsDr' };
+const CS_GROUPS = { A: ['Nina','Amber','Tina','Vivi'], B: ['Sophia','Rita','Winnie','Saber'], 獨立: ['Apple'] };
+const STAFF = ['Roy','David','Jay','Hank','Allen','Jack','Bill','Henry','Andy','Eric','Luna','Anna','Vicky','Wendy','Anne','Grace','Mio','Mina','Joan','Ada'];
+/* ====================================================================================== */
+const MAKERS = Object.values(CS_GROUPS).flat();
+const DEMO = !CONFIG.url;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const hm = t => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const list = s => String(s || '').split(/[、,，]/).map(x => x.trim()).filter(Boolean);
+const store = { get(k, d) { try { const v = localStorage.getItem('ship-' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('ship-' + k, JSON.stringify(v)); } catch (e) {} } };
+
+let db = null, rows = new Map(), pend = new Map(), seen = new Set(), live = false, first = true;
+let F = { me: store.get('me', ''), grp: store.get('grp', '全部'), st: store.get('st', '待處理'), date: ymd(new Date()), q: '' };
+let gal = [], gi = 0;
+
+const photoUrl = (id, w) => DEMO ? id : 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w' + w;
+const photosOf = o => [...(o.photo_ids || []), ...(o.extra_photo_ids || [])];
+const eff = (o, k) => o[k] != null && o[k] !== '' ? o[k] : (o['ocr_' + k] || '');
+
+/* ---------- 展示模式假資料 ---------- */
+function fakePhoto(no, cust, a, b, maker) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="560"><rect width="800" height="560" fill="#666"/><rect x="20" y="20" width="760" height="520" fill="#fafaf7"/><text x="400" y="80" font-size="40" text-anchor="middle" fill="#222" letter-spacing="30">撿貨單</text><text x="40" y="130" font-size="20" fill="#222">客戶名稱 ${esc(cust)}</text><text x="500" y="130" font-size="20" fill="#222">貨單號碼 ${no}</text>${[0,1,2,3,4].map(i => `<line x1="40" y1="${180+i*50}" x2="760" y2="${180+i*50}" stroke="#bbb"/><ellipse cx="${440+i*37}" cy="${205+i*50}" rx="18" ry="14" fill="none" stroke="#c0392b" stroke-width="2.5"/>`).join('')}<text x="230" y="502" font-size="18" fill="#333">撿貨</text><rect x="290" y="482" width="70" height="28" fill="none" stroke="#c0392b"/><text x="325" y="502" font-size="17" text-anchor="middle" fill="#c0392b">${a}</text><text x="400" y="502" font-size="18" fill="#333">覆核</text><rect x="455" y="482" width="70" height="28" fill="none" stroke="#c0392b"/><text x="490" y="502" font-size="17" text-anchor="middle" fill="#c0392b">${b}</text><text x="570" y="502" font-size="18" fill="#333">製單 ${maker}</text><text x="40" y="160" font-size="15" fill="#888">展示用假照片</text></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+function demoData() {
+  const d = new Date(), P = String(d.getFullYear()) + pad(d.getMonth() + 1) + pad(d.getDate());
+  const mk = (s, cust, maker, grp, p, c, u, ago, extra) => Object.assign({ order_no: P + s, customer: cust, maker, grp,
+    ocr_pickers: p, ocr_checkers: c, ocr_unsure: u, pickers: null, checkers: null, cai: '', ship_no: '', status: '待建託運單',
+    photo_ids: [fakePhoto(P + s, cust, p || '?', c || '?', maker)], extra_photo_ids: [], sender: '衣庫-Lily',
+    first_at: new Date(Date.now() - ago * 60000).toISOString() }, extra || {});
+  [mk('301', '榮昌茂企業有限公司', 'Apple', '獨立', 'Eric', 'Andy', '', 180, { cai: '1x2', ship_no: '905512330871', status: '已建託運單' }),
+   mk('314', '新盛衣業有限公司', 'Winnie', 'B', 'Bill、Joan', 'Henry', 'Mio', 95, { photo_ids: [fakePhoto(P + '314', '新盛衣業有限公司', 'Bill', 'Henry', 'Winnie'), fakePhoto(P + '314', '新盛衣業有限公司', 'Joan', 'Mio', 'Winnie')] }),
+   mk('318', '匯雅企業社', 'Rita', 'B', 'Anna', '', '', 40),
+   mk('322', '爽動有限公司', 'Nina', 'A', '', '', 'Jack、Grace', 12),
+   mk('325', '晨光運動用品社', 'Tina', 'A', 'David', 'Luna', '', 4)].forEach(o => rows.set(o.order_no, o));
+  const pf = fakePhoto('？', '（單號看不清楚）', '?', '?', '?');
+  pend.set(pf, { file_id: pf, sender: '衣庫-Lily', received_at: new Date(Date.now() - 20 * 60000).toISOString(), resolved_to: null });
+}
+
+/* ---------- 資料 ---------- */
+async function loadAll() {
+  if (DEMO) { render(); return; }
+  let q = db.from('orders').select('*').order('first_at', { ascending: false }).limit(300);
+  const s = F.q.trim();
+  if (s) q = q.or(`order_no.ilike.%${s.replace(/[%,()]/g, '')}%,customer.ilike.%${s.replace(/[%,()]/g, '')}%`);
+  else { const a = new Date(F.date + 'T00:00:00'), b = new Date(a.getTime() + 86400000); q = q.gte('first_at', a.toISOString()).lt('first_at', b.toISOString()); }
+  const [o, u] = await Promise.all([q, db.from('unmatched').select('*').is('resolved_to', null).order('received_at', { ascending: false }).limit(50)]);
+  if (o.error || u.error) { showErr((o.error || u.error).message); return; }
+  rows = new Map(o.data.map(r => [r.order_no, r])); pend = new Map(u.data.map(r => [r.file_id, r]));
+  render();
+}
+function subscribe() {
+  db.channel('ship').on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, p => {
+    const r = p.new; if (!r || !r.order_no) return;
+    if (F.q.trim() || ymd(new Date(r.first_at)) === F.date || rows.has(r.order_no)) { rows.set(r.order_no, r); render(); }
+  }).on('postgres_changes', { event: '*', schema: 'public', table: 'unmatched' }, p => {
+    const r = p.new; if (!r) return; if (r.resolved_to) pend.delete(r.file_id); else pend.set(r.file_id, r); render();
+  }).subscribe(st => { live = st === 'SUBSCRIBED'; const el = $('live'); if (el) { el.classList.toggle('off', !live); el.lastChild.textContent = live ? '即時連線中' : '連線中斷，重新連線…'; } });
+}
+async function save(no, patch) {
+  const o = rows.get(no); if (!o) return false;
+  patch.edited_by = F.me || null; patch.updated_at = new Date().toISOString();
+  Object.assign(o, patch);
+  if (DEMO) { render(); return true; }
+  const { error } = await db.from('orders').update(patch).eq('order_no', no);
+  if (error) { showErr('儲存失敗：' + error.message); return false; }
+  render(); return true;
+}
+async function resolvePhoto(fid, input) {
+  let no = input.trim().replace(/\D/g, '');
+  const d = new Date(), P = String(d.getFullYear()) + pad(d.getMonth() + 1) + pad(d.getDate());
+  if (no.length === 3) no = P + no;
+  if (!/^20\d{9}$/.test(no)) return '請輸入 3 碼（今天的單）或完整 11 碼單號';
+  const p = pend.get(fid); if (!p) return '';
+  let o = rows.get(no);
+  if (!o && !DEMO) { const r = await db.from('orders').select('*').eq('order_no', no).maybeSingle(); o = r.data; }
+  if (DEMO) {
+    if (o) o.extra_photo_ids = [...(o.extra_photo_ids || []), fid];
+    else rows.set(no, { order_no: no, customer: '', maker: '', grp: '', photo_ids: [], extra_photo_ids: [fid], status: '待建託運單', first_at: p.received_at, note: '客服手動對應單號' });
+  } else {
+    const res = o ? await db.from('orders').update({ extra_photo_ids: [...(o.extra_photo_ids || []), fid], updated_at: new Date().toISOString(), edited_by: F.me || null }).eq('order_no', no)
+      : await db.from('orders').insert({ order_no: no, extra_photo_ids: [fid], first_at: p.received_at, note: '客服手動對應單號', edited_by: F.me || null });
+    if (res.error) return '儲存失敗：' + res.error.message;
+    const r2 = await db.from('unmatched').update({ resolved_to: no }).eq('file_id', fid);
+    if (r2.error) return '儲存失敗：' + r2.error.message;
+    if (!o) await loadAll();
+  }
+  pend.delete(fid); render(); return '';
+}
+
+/* ---------- 畫面 ---------- */
+function shell() {
+  $('app').innerHTML = `${DEMO ? '<div class="demo">展示模式：目前是假資料，填入 Supabase 設定後就會顯示真的訂單。修改只存在這個畫面，重新整理就會還原。</div>' : ''}
+  <header><h1>出貨底單查詢</h1><span class="live${DEMO ? '' : ' off'}" id="live"><i></i><span>${DEMO ? '展示模式' : '連線中…'}</span></span>
+  <label style="font-size:14px;display:flex;gap:6px;align-items:center">我是 <select id="me"><option value="">（請選擇）</option>${Object.entries(CS_GROUPS).map(([g, ns]) => `<optgroup label="${g === '獨立' ? '副理' : g + ' 組'}">${ns.map(n => `<option${F.me === n ? ' selected' : ''}>${n}</option>`).join('')}</optgroup>`).join('')}</select></label>
+  ${DEMO ? '' : '<button class="btn sm" id="out">登出</button>'}</header>
+  <div class="bar"><div class="seg" id="grp">${['我的單', '全部', 'A', 'B', '獨立'].map(g => `<button class="chip${F.grp === g ? ' on' : ''}" data-g="${g}">${g === 'A' || g === 'B' ? g + ' 組' : g === '獨立' ? 'Apple' : g}</button>`).join('')}</div>
+  <div class="seg" id="st">${['待處理', '全部'].map(s => `<button class="chip${F.st === s ? ' on' : ''}" data-s="${s}">${s}</button>`).join('')}</div>
+  <input type="date" id="date" value="${F.date}" aria-label="日期">
+  <input type="search" id="q" placeholder="搜尋單號或客戶名稱（會找所有日期）" value="${esc(F.q)}"></div>
+  <main><div class="err" id="err" role="alert"></div><div id="pend"></div><p class="info" id="info"></p><div class="grid" id="grid"></div></main>`;
+}
+function visible() {
+  return [...rows.values()].filter(o => {
+    if (F.st === '待處理' && o.status === '已建託運單') return false;
+    if (F.grp === '我的單') return F.me && o.maker === F.me;
+    if (F.grp !== '全部') return o.grp === F.grp;
+    return true;
+  }).sort((a, b) => new Date(b.first_at) - new Date(a.first_at));
+}
+function staffChips(arr) { return arr.length ? arr.map(esc).join('、') : '<span class="ocr">未辨識</span>'; }
+function card(o) {
+  const ph = photosOf(o), pk = list(eff(o, 'pickers')), ck = list(eff(o, 'checkers'));
+  const un = list(o.ocr_unsure).filter(n => !pk.includes(n) && !ck.includes(n));
+  const manual = (o.pickers != null && o.pickers !== '') || (o.checkers != null && o.checkers !== '');
+  const isNew = !first && !seen.has(o.order_no + o.updated_at);
+  const done = o.status === '已建託運單';
+  return `<article class="card${done ? ' done' : ''}${isNew ? ' new' : ''}" data-no="${o.order_no}">
+  <div class="ch"><b>${o.order_no}</b><time>${hm(o.first_at)}</time></div>
+  <div class="cust">${esc(o.customer) || '<span class="ocr">客戶名稱未辨識</span>'}</div>
+  <span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp ? ' · ' + (o.grp === '獨立' ? '副理' : o.grp + ' 組') : ''}</span><span class="tag ${done ? 'st' : 'wait'}">${esc(o.status || '待建託運單')}</span>${o.note ? `<span class="tag">${esc(o.note)}</span>` : ''}
+  <dl><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>覆核</dt><dd>${staffChips(ck)}</dd></dl>
+  ${manual ? `<div class="ocr">已由 ${esc(o.edited_by || '客服')} 確認（辨識結果：揀貨 ${esc(o.ocr_pickers || '—')}／覆核 ${esc(o.ocr_checkers || '—')}）</div>` : ''}
+  ${un.length ? `<div class="uns"><b>待確認人員</b>：看照片後點選他的角色${un.map(n => `<div class="row">${esc(n)}<button class="btn sm" data-as="pickers" data-n="${esc(n)}">是揀貨</button><button class="btn sm" data-as="checkers" data-n="${esc(n)}">是覆核</button></div>`).join('')}</div>` : ''}
+  <div class="thumbs">${ph.map((id, i) => `<button class="th" data-ph="${i}" aria-label="看第 ${i + 1} 張照片"><img loading="lazy" src="${esc(photoUrl(id, 300))}" alt=""><i>${i + 1}/${ph.length}</i></button>`).join('') || '<span class="ocr">沒有照片</span>'}</div>
+  <div class="ed">
+    <label>揀貨<input list="staffL" data-f="pickers" value="${esc(pk.join('、'))}" placeholder="多人用、分隔"></label>
+    <label>覆核<input list="staffL" data-f="checkers" value="${esc(ck.join('、'))}" placeholder="多人用、分隔"></label>
+    <label>材數<input data-f="cai" value="${esc(o.cai)}" placeholder="例：1x2"></label>
+    <label>託運單號<input data-f="ship_no" value="${esc(o.ship_no)}" inputmode="numeric"></label>
+  </div>
+  <div class="act"><button class="btn pri sm" data-save="1">儲存</button>
+  <button class="btn sm" data-done="1">${done ? '改回待建託運單' : '託運單已建立'}</button><span class="saved" aria-live="polite"></span></div></article>`;
+}
+function render() {
+  if (!$('grid')) return;
+  const p = [...pend.values()];
+  $('pend').innerHTML = p.length ? `<section class="pend"><h2>讀不到單號的照片（${p.length}）</h2>${p.map(x => `<div class="pi" data-fid="${esc(x.file_id)}"><button class="th" data-pp="${esc(x.file_id)}" aria-label="看照片"><img loading="lazy" src="${esc(photoUrl(x.file_id, 300))}" alt=""></button><div style="flex:1 1 200px"><div class="ocr">${esc(x.sender || '')} · ${hm(x.received_at)}</div><div class="act" style="margin-top:4px"><input placeholder="輸入單號（今天的單打 3 碼）" inputmode="numeric" style="flex:1 1 160px"><button class="btn sm pri" data-res="1">對應</button></div><div class="err"></div></div></div>`).join('')}</section>` : '';
+  const v = visible();
+  $('info').textContent = F.q.trim() ? `搜尋「${F.q.trim()}」：${v.length} 筆` : `${F.date}　${F.grp === '我的單' ? (F.me ? F.me + ' 的單' : '請先在右上角選「我是」') : F.grp === '全部' ? '全部' : F.grp === '獨立' ? 'Apple 的單' : F.grp + ' 組'}・${F.st}：${v.length} 筆`;
+  const keep = document.activeElement && document.activeElement.closest('.card') ? null : 1;
+  $('grid').innerHTML = v.length ? v.map(card).join('') : `<div class="empty">${F.grp === '我的單' && !F.me ? '請先在右上角選擇「我是」' : '沒有符合的單'}</div>`;
+  v.forEach(o => seen.add(o.order_no + o.updated_at)); first = false;
+  if (!$('staffL')) document.body.insertAdjacentHTML('beforeend', `<datalist id="staffL">${STAFF.map(n => `<option value="${n}">`).join('')}</datalist>`);
+}
+function showErr(m) { const e = $('err'); if (e) e.textContent = m; }
+function openLB(urls, i) { gal = urls; gi = i; showLB(); $('lb').classList.add('on'); }
+function showLB() { $('lbi').src = gal[gi]; $('lb').classList.remove('z'); $('lbp').disabled = gi <= 0; $('lbn').disabled = gi >= gal.length - 1; }
+
+function bind() {
+  const app = $('app');
+  app.addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'out') { await db.auth.signOut(); location.reload(); return; }
+    if (b.dataset.g) { F.grp = b.dataset.g; store.set('grp', F.grp); b.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b)); render(); return; }
+    if (b.dataset.s) { F.st = b.dataset.s; store.set('st', F.st); b.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b)); render(); return; }
+    if (b.dataset.pp) { openLB([photoUrl(b.dataset.pp, 2000)], 0); return; }
+    const c = b.closest('.card'); const o = c && rows.get(c.dataset.no);
+    if (b.dataset.res) { const pi = b.closest('.pi'); const msg = await resolvePhoto(pi.dataset.fid, pi.querySelector('input').value); if (msg) pi.querySelector('.err').textContent = msg; return; }
+    if (!o) return;
+    if (b.dataset.ph) { openLB(photosOf(o).map(id => photoUrl(id, 2000)), +b.dataset.ph); return; }
+    if (b.dataset.as) {
+      const k = b.dataset.as, n = b.dataset.n;
+      const pk = list(eff(o, 'pickers')), ck = list(eff(o, 'checkers'));
+      (k === 'pickers' ? pk : ck).push(n);
+      await save(o.order_no, { pickers: pk.join('、'), checkers: ck.join('、') }); return;
+    }
+    if (b.dataset.save) {
+      const patch = {}; c.querySelectorAll('[data-f]').forEach(i => { patch[i.dataset.f] = i.dataset.f === 'pickers' || i.dataset.f === 'checkers' ? list(i.value).join('、') : i.value.trim(); });
+      const bad = [...list(patch.pickers), ...list(patch.checkers)].filter(n => !STAFF.includes(n));
+      if (bad.length) { c.querySelector('.saved').textContent = '名單裡沒有：' + bad.join('、'); return; }
+      if (await save(o.order_no, patch)) { const s = document.querySelector(`[data-no="${o.order_no}"] .saved`); if (s) s.textContent = '已儲存'; }
+      return;
+    }
+    if (b.dataset.done) { await save(o.order_no, { status: o.status === '已建託運單' ? '待建託運單' : '已建託運單' }); }
+  });
+  app.addEventListener('change', e => {
+    const t = e.target;
+    if (t.id === 'me') { F.me = t.value; store.set('me', F.me); render(); }
+    if (t.id === 'date') { F.date = t.value || ymd(new Date()); loadAll(); }
+  });
+  let qt; app.addEventListener('input', e => { if (e.target.id === 'q') { F.q = e.target.value; clearTimeout(qt); qt = setTimeout(DEMO ? render : loadAll, 350); } });
+  app.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest('.pi')) e.target.closest('.pi').querySelector('[data-res]').click(); });
+  $('lbi').addEventListener('click', () => $('lb').classList.toggle('z'));
+  $('lbx').addEventListener('click', () => $('lb').classList.remove('on'));
+  $('lbp').addEventListener('click', () => { if (gi > 0) { gi--; showLB(); } });
+  $('lbn').addEventListener('click', () => { if (gi < gal.length - 1) { gi++; showLB(); } });
+  document.addEventListener('keydown', e => {
+    if (!$('lb').classList.contains('on')) return;
+    if (e.key === 'Escape') $('lb').classList.remove('on');
+    if (e.key === 'ArrowLeft') $('lbp').click(); if (e.key === 'ArrowRight') $('lbn').click();
+  });
+}
+
+function loginView() {
+  $('app').innerHTML = `<form class="login" id="lf"><h1 style="margin:0;font:700 22px 'Inter Tight','Noto Sans TC'">出貨底單查詢</h1>
+  <label>帳號（Email）<input type="email" id="em" autocomplete="username" required style="width:100%"></label>
+  <label>密碼<input type="password" id="pw" autocomplete="current-password" required style="width:100%"></label>
+  <div class="err" id="lerr"></div><button class="btn pri" type="submit">登入</button></form>`;
+  $('lf').addEventListener('submit', async e => {
+    e.preventDefault(); $('lerr').textContent = '';
+    const { error } = await db.auth.signInWithPassword({ email: $('em').value.trim(), password: $('pw').value });
+    if (error) { $('lerr').textContent = '登入失敗，請確認帳號密碼'; return; }
+    start();
+  });
+}
+async function start() { shell(); bind(); await loadAll(); if (!DEMO) subscribe(); }
+
+(async () => {
+  if (DEMO) { demoData(); start(); return; }
+  if (!window.supabase) { $('app').innerHTML = '<p style="padding:20px">無法載入 Supabase 程式庫，請檢查網路後重新整理。</p>'; return; }
+  db = window.supabase.createClient(CONFIG.url, CONFIG.key);
+  const { data } = await db.auth.getSession();
+  if (data.session) start(); else loginView();
+})();
+}
+</script>
+</body>
+</html>
