@@ -83,7 +83,7 @@ dt{color:var(--mute)}dd{margin:0}
 {
 /* ===== 設定：填入 Supabase 的 Project URL 和 publishable（anon）key；留空就是展示模式 ===== */
 const CONFIG = { url: 'https://knbugeihnpghedoqlygt.supabase.co', key: 'sb_publishable_US-NByX4jWnWpCXdWI7oMg_ZCxlMsDr' };
-const CS_GROUPS = { A: ['Nina','Amber','Tina','Vivi'], B: ['Sophia','Rita','Winnie','Saber'], 獨立: ['Apple'] };
+const CS_GROUPS = { A: ['Nina','Amber','Tina','Vivi','Dora'], B: ['Sophia','Rita','Winnie','Saber','Helen'], 獨立: ['Apple'] };
 const WAREHOUSES = ['總倉', '大倉'];
 const STAFF = ['Roy','David','Jay','Hank','Allen','Jack','Bill','Henry','Andy','Eric','Luna','Anna','Vicky','Wendy','Anne','Grace','Mio','Mina','Joan','Ada'];
 /* ====================================================================================== */
@@ -220,8 +220,6 @@ function card(o) {
   <div class="ed">
     <label>揀貨<input list="staffL" data-f="pickers" value="${esc(pk.join('、'))}" placeholder="多人用、分隔"></label>
     <label>覆核<input list="staffL" data-f="checkers" value="${esc(ck.join('、'))}" placeholder="多人用、分隔"></label>
-    <label>材數<input data-f="cai" value="${esc(o.cai)}" placeholder="例：1x2"></label>
-    <label>託運單號<input data-f="ship_no" value="${esc(o.ship_no)}" inputmode="numeric"></label>
   </div>
   <div class="act"><button class="btn pri sm" data-save="1">儲存</button>
   <button class="btn sm" data-done="1">${done ? '改回待處理' : '已處理'}</button><span class="saved" aria-live="polite"></span></div></article>`;
