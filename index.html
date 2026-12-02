@@ -206,9 +206,9 @@ function card(o) {
   const isNew = !first && !seen.has(o.order_no + o.updated_at);
   const done = isDone(o);
   return `<article class="card${done ? ' done' : ''}${isNew ? ' new' : ''}" data-no="${o.order_no}">
-  <div class="ch"><b>${o.order_no}</b><time>${hm(o.first_at)}</time></div>
+  <div class="ch"><b>${esc(String(o.order_no).split('-')[0])}</b><time>${hm(o.first_at)}</time></div>
   <div class="cust">${esc(o.customer) || '<span class="ocr">客戶名稱未辨識</span>'}</div>
-  <span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span><span class="tag ${done ? 'st' : 'wait'}">${done ? '已處理' : '待處理'}</span>${o.note ? `<span class="tag">${esc(o.note)}</span>` : ''}
+  <span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span>${String(o.order_no).includes('-') ? '<span class="tag">自製單</span>' : ''}<span class="tag ${done ? 'st' : 'wait'}">${done ? '已處理' : '待處理'}</span>${o.note ? `<span class="tag">${esc(o.note)}</span>` : ''}
   <dl><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>覆核</dt><dd>${staffChips(ck)}</dd></dl>
   ${manual ? `<div class="ocr">已由 ${esc(o.edited_by || '客服')} 確認（辨識結果：揀貨 ${esc(o.ocr_pickers || '—')}／覆核 ${esc(o.ocr_checkers || '—')}）</div>` : ''}
   ${un.length ? `<div class="uns"><b>待確認人員</b>：看照片後點選他的角色${un.map(n => `<div class="row">${esc(n)}<button class="btn sm" data-as="pickers" data-n="${esc(n)}">是揀貨</button><button class="btn sm" data-as="checkers" data-n="${esc(n)}">是覆核</button></div>`).join('')}</div>` : ''}
