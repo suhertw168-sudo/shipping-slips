@@ -110,11 +110,12 @@ dt{color:var(--mute)}dd{margin:0}
 {
 /* ===== 設定：填入 Supabase 的 Project URL 和 publishable（anon）key；留空就是展示模式 ===== */
 const CONFIG = { url: 'https://knbugeihnpghedoqlygt.supabase.co', key: 'sb_publishable_US-NByX4jWnWpCXdWI7oMg_ZCxlMsDr' };
-const CS_GROUPS = { A: ['Nina','Amber','Tina','Vivi','Dora'], B: ['Sophia','Rita','Winnie','Saber','Helen'], 獨立: ['Apple'] };
+let CS_GROUPS = { A: ['Nina','Amber','Tina','Vivi','Dora'], B: ['Sophia','Rita','Winnie','Saber','Helen'], 獨立: ['Apple'] };
 const WAREHOUSES = ['總倉', '大倉'];
-const STAFF = ['Roy','David','Jay','Hank','Allen','Jack','Bill','Henry','Andy','Eric','Luna','Anna','Vicky','Wendy','Anne','Grace','Mio','Mina','Joan','Ada'];
+let STAFF = ['Roy','David','Jay','Hank','Allen','Jack','Bill','Henry','Andy','Eric','Luna','Anna','Vicky','Wendy','Anne','Grace','Mio','Mina','Joan','Ada'];
 /* ====================================================================================== */
-const MAKERS = Object.values(CS_GROUPS).flat();
+let MAKERS = Object.values(CS_GROUPS).flat();
+const custOf = o => (o && (o.customer_fixed || o.customer)) || '';
 const ICON = document.querySelector('link[rel=icon]').href.split(',')[1];
 const DEMO = !CONFIG.url;
 const $ = id => document.getElementById(id);
@@ -169,7 +170,7 @@ async function loadAll() {
   if (DEMO) { render(); return; }
   let q = db.from('orders').select('*').order('first_at', { ascending: false }).limit(300);
   const s = F.q.trim();
-  if (s) q = q.or(`order_no.ilike.%${s.replace(/[%,()]/g, '')}%,customer.ilike.%${s.replace(/[%,()]/g, '')}%`);
+  if (s) { const k = s.replace(/[%,()]/g, ''); q = q.or(`order_no.ilike.%${k}%,customer.ilike.%${k}%,customer_fixed.ilike.%${k}%`); }
   else { const a = new Date(F.date + 'T00:00:00'), b = new Date(a.getTime() + 86400000); q = q.gte('first_at', a.toISOString()).lt('first_at', b.toISOString()); }
   const [o, u] = await Promise.all([q, db.from('unmatched').select('*').is('resolved_to', null).order('received_at', { ascending: false }).limit(50)]);
   if (o.error || u.error) { showErr((o.error || u.error).message); return; }
@@ -207,17 +208,17 @@ const clean = v => String(v || '').trim().replace(/[%,()*]/g, '');
 async function searchOrders(qn, qc) {
   qn = clean(qn); qc = clean(qc);
   if (!qn && !qc) return [];
-  if (DEMO) return [...rows.values()].filter(o => (!qn || o.order_no.includes(qn)) && (!qc || String(o.customer || '').includes(qc))).slice(0, 12);
-  let q = db.from('orders').select('order_no,customer,maker,wh,first_at,extra_photo_ids').order('first_at', { ascending: false }).limit(12);
+  if (DEMO) return [...rows.values()].filter(o => (!qn || o.order_no.includes(qn)) && (!qc || custOf(o).includes(qc))).slice(0, 12);
+  let q = db.from('orders').select('order_no,customer,customer_fixed,maker,wh,first_at,extra_photo_ids').order('first_at', { ascending: false }).limit(12);
   if (qn) q = q.ilike('order_no', `%${qn}%`);
-  if (qc) q = q.ilike('customer', `%${qc}%`);
+  if (qc) q = q.or(`customer.ilike.%${qc}%,customer_fixed.ilike.%${qc}%`);
   const r = await q; return r.data || [];
 }
 function resultHtml(st) {
   const nb = `<button type="button" class="ri new${st.sel === '__new' ? ' on' : ''}" data-pick="__new">＋ 找不到，新增自製單</button>`;
   if (!st.qn.trim() && !st.qc.trim()) return '<div class="ocr">輸入單號或客戶名稱搜尋（打部分文字即可）</div>' + nb;
   const rowsH = st.res.map(o => { const no = String(o.order_no), d = no.slice(4, 6) + '/' + no.slice(6, 8);
-    return `<button type="button" class="ri${st.sel === no ? ' on' : ''}" data-pick="${esc(no)}"><b>${esc(o.customer || '（客戶未辨識）')}</b><span>${esc(o.maker || '?')}｜${no.includes('-') ? '自製單' : no}｜${d}${o.wh ? '｜' + esc(o.wh) : ''}</span></button>`; }).join('');
+    return `<button type="button" class="ri${st.sel === no ? ' on' : ''}" data-pick="${esc(no)}"><b>${esc(custOf(o) || '（客戶未辨識）')}</b><span>${esc(o.maker || '?')}｜${no.includes('-') ? '自製單' : no}｜${d}${o.wh ? '｜' + esc(o.wh) : ''}</span></button>`; }).join('');
   return (rowsH || '<div class="ocr">找不到符合的訂單</div>') + nb;
 }
 let sTimer = {};
@@ -298,14 +299,14 @@ function card(o) {
   const done = isDone(o);
   return `<article class="card${done ? ' done' : ''}${isNew ? ' new' : ''}" data-no="${o.order_no}">
   <div class="ch"><b>${esc(String(o.order_no).split('-')[0])}</b><time>${hm(o.first_at)}</time></div>
-  <div class="cust">${esc(o.customer) || '<span class="ocr">客戶名稱未辨識</span>'}</div>
+  <div class="cust">${esc(custOf(o)) || '<span class="ocr">客戶名稱未辨識</span>'}</div>
   ${o.wh ? `<span class="tag">${esc(o.wh)}</span>` : ''}<span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span>${String(o.order_no).includes('-') ? '<span class="tag">自製單</span>' : ''}<span class="tag ${done ? 'st' : 'wait'}">${done ? '已處理' : '待處理'}</span>${o.note ? `<span class="tag${/^(新增照片|後回傳)/.test(String(o.note)) ? ' a' : ''}">${esc(o.note)}</span>` : ''}
   <dl><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>覆核</dt><dd>${staffChips(ck)}</dd></dl>
   ${manual ? `<div class="ocr">已由 ${esc(o.edited_by || '客服')} 確認（辨識結果：揀貨 ${esc(o.ocr_pickers || '—')}／覆核 ${esc(o.ocr_checkers || '—')}）</div>` : ''}
   ${un.length ? `<div class="uns"><b>待確認人員</b>：看照片後點選他的角色${un.map(n => `<div class="row">${esc(n)}<button class="btn sm" data-as="pickers" data-n="${esc(n)}">是揀貨</button><button class="btn sm" data-as="checkers" data-n="${esc(n)}">是覆核</button></div>`).join('')}</div>` : ''}
   <div class="thumbs">${ph.map((id, i) => `<button class="th" data-ph="${i}" aria-label="看第 ${i + 1} 張照片"><img loading="lazy" src="${esc(photoUrl(id, 300))}" alt=""><i>${i + 1}/${ph.length}</i></button>`).join('') || '<span class="ocr">沒有照片</span>'}</div>
   <div class="ed">
-    <label class="full">客戶名稱<input data-f="customer" value="${esc(o.customer)}" placeholder="辨識錯誤可直接修改"></label>
+    <label class="full">客戶名稱<input data-f="customer_fixed" value="${esc(custOf(o))}" placeholder="辨識錯誤可直接修改"></label>
     <label>揀貨<input list="staffL" data-f="pickers" value="${esc(pk.join('、'))}" placeholder="多人用、分隔"></label>
     <label>覆核<input list="staffL" data-f="checkers" value="${esc(ck.join('、'))}" placeholder="多人用、分隔"></label>
   </div>
@@ -431,6 +432,7 @@ function bind() {
     }
     if (b.dataset.save) {
       const patch = {}; c.querySelectorAll('[data-f]').forEach(i => { patch[i.dataset.f] = i.dataset.f === 'pickers' || i.dataset.f === 'checkers' ? list(i.value).join('、') : i.value.trim(); });
+      if ('customer_fixed' in patch) patch.customer_fixed = patch.customer_fixed && patch.customer_fixed !== (o.customer || '') ? patch.customer_fixed : null;
       const bad = [...list(patch.pickers), ...list(patch.checkers)].filter(n => !STAFF.includes(n));
       if (bad.length) { c.querySelector('.saved').textContent = '名單裡沒有：' + bad.join('、'); return; }
       if (await save(o.order_no, patch)) { const s = document.querySelector(`[data-no="${o.order_no}"] .saved`); if (s) s.textContent = '已儲存'; }
@@ -484,7 +486,15 @@ function loginView() {
 }
 async function start() {
   if (DEMO) isAdmin = true;
-  else { const r = await db.from('admins').select('email'); isAdmin = !r.error && (r.data || []).length > 0; }
+  else {
+    const r = await db.from('admins').select('email'); isAdmin = !r.error && (r.data || []).length > 0;
+    // 人員名單：以試算表「人員名單」分頁為準（由 Apps Script 同步到 Supabase）
+    const c = await db.from('app_config').select('value').eq('key', 'people').maybeSingle();
+    const v = c.data && c.data.value;
+    if (v && v.groups && Object.keys(v.groups).length) CS_GROUPS = v.groups;
+    if (v && Array.isArray(v.staff) && v.staff.length) STAFF = v.staff;
+    MAKERS = Object.values(CS_GROUPS).flat();
+  }
   shell(); bind(); await loadAll(); if (!DEMO) subscribe();
 }
 
