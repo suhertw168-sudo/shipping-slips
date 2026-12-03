@@ -292,7 +292,8 @@ function card(o) {
   const ph = photosOf(o), pk = list(eff(o, 'pickers')), ck = list(eff(o, 'checkers'));
   const manual = (o.pickers != null && o.pickers !== '') || (o.checkers != null && o.checkers !== '');
   // 客服儲存過人員，就代表已經看過照片確認，不再顯示待確認提示
-  const un = manual ? [] : list(o.ocr_unsure).filter(n => !pk.includes(n) && !ck.includes(n));
+  // 揀貨、覆核都已經有人了，就不再顯示待確認（多半是印章重複讀到或讀錯）
+  const un = manual || (pk.length && ck.length) ? [] : list(o.ocr_unsure).filter(n => !pk.includes(n) && !ck.includes(n));
   const isNew = !first && !seen.has(o.order_no + o.updated_at);
   const done = isDone(o);
   return `<article class="card${done ? ' done' : ''}${isNew ? ' new' : ''}" data-no="${o.order_no}">
