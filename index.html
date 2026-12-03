@@ -247,10 +247,14 @@ async function resolvePhoto(fid) {
   const extra = [...((o && o.extra_photo_ids) || []), fid];
   const base = { order_no: no, extra_photo_ids: [fid], first_at: p.received_at, note: '客服手動歸類', wh: p.wh || null, status: '待處理', ...(created || {}) };
   if (DEMO) {
-    if (o) { o.extra_photo_ids = extra; if (isDone(o)) { o.status = '待處理'; o.note = '新增照片' + (p.wh ? '（' + p.wh + '）' : '') + '，請再確認'; } } else rows.set(no, { photo_ids: [], ...base });
+    if (o) { const later = isDone(o); o.extra_photo_ids = extra;
+      if (later) { o.status = '待處理'; o.note = '後回傳：' + (p.wh || '') + '新增照片，請再確認'; }
+      if (p.wh && !list(o.wh).includes(p.wh)) o.wh = [...list(o.wh), p.wh].join('、'); } else rows.set(no, { photo_ids: [], ...base });
   } else {
-    const reopen = o && isDone(o) ? { status: '待處理', note: '新增照片' + (p.wh ? '（' + p.wh + '）' : '') + '，請再確認' } : {};
-    const res = o ? await db.from('orders').update({ extra_photo_ids: extra, updated_at: new Date().toISOString(), edited_by: F.me || null, ...reopen }).eq('order_no', no)
+    const later = o && isDone(o);
+    const reopen = later ? { status: '待處理', note: '後回傳：' + (p.wh || '') + '新增照片，請再確認' } : {};
+    const whMerged = p.wh && o && !list(o.wh).includes(p.wh) ? { wh: [...list(o.wh), p.wh].join('、') } : {};
+    const res = o ? await db.from('orders').update({ extra_photo_ids: extra, updated_at: new Date().toISOString(), edited_by: F.me || null, ...reopen, ...whMerged }).eq('order_no', no)
       : await db.from('orders').insert({ ...base, edited_by: F.me || null });
     if (res.error) return '儲存失敗：' + res.error.message;
     const r2 = await db.from('unmatched').update({ resolved_to: no }).eq('file_id', fid);
@@ -294,7 +298,7 @@ function card(o) {
   return `<article class="card${done ? ' done' : ''}${isNew ? ' new' : ''}" data-no="${o.order_no}">
   <div class="ch"><b>${esc(String(o.order_no).split('-')[0])}</b><time>${hm(o.first_at)}</time></div>
   <div class="cust">${esc(o.customer) || '<span class="ocr">客戶名稱未辨識</span>'}</div>
-  ${o.wh ? `<span class="tag">${esc(o.wh)}</span>` : ''}<span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span>${String(o.order_no).includes('-') ? '<span class="tag">自製單</span>' : ''}<span class="tag ${done ? 'st' : 'wait'}">${done ? '已處理' : '待處理'}</span>${o.note ? `<span class="tag${String(o.note).startsWith('新增照片') ? ' a' : ''}">${esc(o.note)}</span>` : ''}
+  ${o.wh ? `<span class="tag">${esc(o.wh)}</span>` : ''}<span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span>${String(o.order_no).includes('-') ? '<span class="tag">自製單</span>' : ''}<span class="tag ${done ? 'st' : 'wait'}">${done ? '已處理' : '待處理'}</span>${o.note ? `<span class="tag${/^(新增照片|後回傳)/.test(String(o.note)) ? ' a' : ''}">${esc(o.note)}</span>` : ''}
   <dl><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>覆核</dt><dd>${staffChips(ck)}</dd></dl>
   ${manual ? `<div class="ocr">已由 ${esc(o.edited_by || '客服')} 確認（辨識結果：揀貨 ${esc(o.ocr_pickers || '—')}／覆核 ${esc(o.ocr_checkers || '—')}）</div>` : ''}
   ${un.length ? `<div class="uns"><b>待確認人員</b>：看照片後點選他的角色${un.map(n => `<div class="row">${esc(n)}<button class="btn sm" data-as="pickers" data-n="${esc(n)}">是揀貨</button><button class="btn sm" data-as="checkers" data-n="${esc(n)}">是覆核</button></div>`).join('')}</div>` : ''}
@@ -433,7 +437,7 @@ function bind() {
     }
     if (b.dataset.adm) { ADM.has(o.order_no) ? ADM.delete(o.order_no) : ADM.add(o.order_no); DELASK.delete(o.order_no); render(); return; }
     if (isAdmin && (b.dataset.asave || b.dataset.unph || b.dataset.adel || b.dataset.adel2 || b.dataset.adelno)) { await adminAct(c, o, b); return; }
-    if (b.dataset.done) { await save(o.order_no, isDone(o) ? { status: '待處理' } : { status: '已處理', ...(String(o.note || '').startsWith('新增照片') ? { note: null } : {}) }); }
+    if (b.dataset.done) { await save(o.order_no, isDone(o) ? { status: '待處理' } : { status: '已處理', ...(/^(新增照片|後回傳)/.test(String(o.note || '')) ? { note: null } : {}) }); }
   });
   app.addEventListener('change', e => {
     const t = e.target, pi = t.closest('.pi'), st = pi && PS.get(pi.dataset.fid);
