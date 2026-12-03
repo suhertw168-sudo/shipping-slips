@@ -115,6 +115,9 @@ const WAREHOUSES = ['總倉', '大倉'];
 let STAFF = ['Roy','David','Jay','Hank','Allen','Jack','Bill','Henry','Andy','Eric','Luna','Anna','Vicky','Wendy','Anne','Grace','Mio','Mina','Joan','Ada'];
 /* ====================================================================================== */
 let MAKERS = Object.values(CS_GROUPS).flat();
+const ROTS = new Map();   // 照片 ID → 旋轉角度（存在 Supabase，所有客服共用）
+const rotOf = id => ((ROTS.get(id) || 0) % 360 + 360) % 360;
+const rotCss = id => rotOf(id) ? ` style="transform:rotate(${rotOf(id)}deg)"` : '';
 const custOf = o => (o && (o.customer_fixed || o.customer)) || '';
 const ICON = document.querySelector('link[rel=icon]').href.split(',')[1];
 const DEMO = !CONFIG.url;
@@ -175,6 +178,7 @@ async function loadAll() {
   const [o, u] = await Promise.all([q, db.from('unmatched').select('*').is('resolved_to', null).order('received_at', { ascending: false }).limit(50)]);
   if (o.error || u.error) { showErr((o.error || u.error).message); return; }
   rows = new Map(o.data.map(r => [r.order_no, r])); pend = new Map(u.data.map(r => [r.file_id, r]));
+  await loadRots();
   render();
 }
 function subscribe() {
@@ -183,6 +187,10 @@ function subscribe() {
     const r = p.new; if (!r || !r.order_no) return;
     dayCache.delete(String(r.order_no).slice(0, 8));
     if (F.q.trim() || ymd(new Date(r.first_at)) === F.date || rows.has(r.order_no)) { rows.set(r.order_no, r); render(); }
+  }).on('postgres_changes', { event: '*', schema: 'public', table: 'photo_rot' }, p => {
+    const r = p.new; if (!r || !r.file_id || rotOf(r.file_id) === ((r.deg % 360) + 360) % 360) return;
+    ROTS.set(r.file_id, r.deg); render();
+    if ($('lb').classList.contains('on') && gal[gi] === r.file_id) drawRot();
   }).on('postgres_changes', { event: '*', schema: 'public', table: 'unmatched' }, p => {
     const r = p.new; if (!r) return; if (r.resolved_to) pend.delete(r.file_id); else pend.set(r.file_id, r); render();
   }).subscribe(st => { live = st === 'SUBSCRIBED'; const el = $('live'); if (el) { el.classList.toggle('off', !live); el.lastChild.textContent = live ? '即時連線中' : '連線中斷，重新連線…'; } });
@@ -304,7 +312,7 @@ function card(o) {
   <dl><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>覆核</dt><dd>${staffChips(ck)}</dd></dl>
   ${manual ? `<div class="ocr">已由 ${esc(o.edited_by || '客服')} 確認（辨識結果：揀貨 ${esc(o.ocr_pickers || '—')}／覆核 ${esc(o.ocr_checkers || '—')}）</div>` : ''}
   ${un.length ? `<div class="uns"><b>待確認人員</b>：看照片後點選他的角色${un.map(n => `<div class="row">${esc(n)}<button class="btn sm" data-as="pickers" data-n="${esc(n)}">是揀貨</button><button class="btn sm" data-as="checkers" data-n="${esc(n)}">是覆核</button></div>`).join('')}</div>` : ''}
-  <div class="thumbs">${ph.map((id, i) => `<button class="th" data-ph="${i}" aria-label="看第 ${i + 1} 張照片"><img loading="lazy" src="${esc(photoUrl(id, 300))}" alt=""><i>${i + 1}/${ph.length}</i></button>`).join('') || '<span class="ocr">沒有照片</span>'}</div>
+  <div class="thumbs">${ph.map((id, i) => `<button class="th" data-ph="${i}" aria-label="看第 ${i + 1} 張照片"><img loading="lazy" src="${esc(photoUrl(id, 300))}" alt=""${rotCss(id)}><i>${i + 1}/${ph.length}</i></button>`).join('') || '<span class="ocr">沒有照片</span>'}</div>
   <div class="ed">
     <label class="full">客戶名稱<input data-f="customer_fixed" value="${esc(custOf(o))}" placeholder="辨識錯誤可直接修改"></label>
     <label>揀貨<input list="staffL" data-f="pickers" value="${esc(pk.join('、'))}" placeholder="多人用、分隔"></label>
@@ -320,7 +328,7 @@ function adminPanel(o, ph) {
   <div class="ed"><label>製單<select data-a="maker"><option value="">（未指定）</option>${MAKERS.map(n => `<option${o.maker === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
   <label>倉別<select data-a="wh">${whs.map(w => `<option value="${w}"${(o.wh || '') === w ? ' selected' : ''}>${w || '（未指定）'}</option>`).join('')}</select></label></div>
   <div class="act"><button class="btn sm pri" data-asave="1">儲存基本資料</button></div>
-  <div class="phs">${ph.map((id, i) => `<div><button class="th" data-ph="${i}" aria-label="看第 ${i + 1} 張"><img loading="lazy" src="${esc(photoUrl(id, 300))}" alt=""></button><button class="btn sm" data-unph="${i}">移回無法辨識區</button></div>`).join('')}</div>
+  <div class="phs">${ph.map((id, i) => `<div><button class="th" data-ph="${i}" aria-label="看第 ${i + 1} 張"><img loading="lazy" src="${esc(photoUrl(id, 300))}" alt=""${rotCss(id)}></button><button class="btn sm" data-unph="${i}">移回無法辨識區</button></div>`).join('')}</div>
   <div class="act">${DELASK.has(o.order_no) ? `<span style="color:#d93025;font-size:14px">確定刪除？照片會移回無法辨識區重新歸類。</span><button class="btn sm danger" data-adel2="1">確定刪除</button><button class="btn sm" data-adelno="1">取消</button>` : `<button class="btn sm danger" data-adel="1">刪除這筆訂單</button>`}</div>
   <div class="err"></div></div>`;
 }
@@ -360,7 +368,7 @@ function render() {
   const pc = $('pendChip'); if (pc) pc.innerHTML = '無法辨識區' + (p.length ? `<b>${p.length}</b>` : '');
   const showPend = F.st === '無法辨識';
   $('grid').hidden = showPend;
-  $('pend').innerHTML = !showPend ? '' : !p.length ? '<div class="empty">目前沒有無法辨識的照片</div>' : `<section class="pend"><h2>無法辨識區（${p.length}）</h2><p class="hint">系統讀不出單號的照片。點照片放大確認後，用單號或客戶名稱搜尋，點選正確的訂單再按「歸類」。</p>${p.map(x => { const st = pstate(x); return `<div class="pi" data-fid="${esc(x.file_id)}"><button class="th" data-pp="${esc(x.file_id)}" aria-label="看照片"><img loading="lazy" src="${esc(photoUrl(x.file_id, 300))}" alt=""></button><div style="flex:1 1 300px"><div class="ocr">${x.wh ? esc(x.wh) + ' · ' : ''}${esc(x.sender || '')} · ${hm(x.received_at)} 收到</div>
+  $('pend').innerHTML = !showPend ? '' : !p.length ? '<div class="empty">目前沒有無法辨識的照片</div>' : `<section class="pend"><h2>無法辨識區（${p.length}）</h2><p class="hint">系統讀不出單號的照片。點照片放大確認後，用單號或客戶名稱搜尋，點選正確的訂單再按「歸類」。</p>${p.map(x => { const st = pstate(x); return `<div class="pi" data-fid="${esc(x.file_id)}"><button class="th" data-pp="${esc(x.file_id)}" aria-label="看照片"><img loading="lazy" src="${esc(photoUrl(x.file_id, 300))}" alt=""${rotCss(x.file_id)}></button><div style="flex:1 1 300px"><div class="ocr">${x.wh ? esc(x.wh) + ' · ' : ''}${esc(x.sender || '')} · ${hm(x.received_at)} 收到</div>
     <div class="pf"><input class="qn" placeholder="搜尋單號（例：301 或 20261202）" inputmode="numeric" value="${esc(st.qn)}"><input class="qc" placeholder="搜尋客戶名稱" value="${esc(st.qc)}"><button class="btn sm pri" data-res="1">歸類</button>${isAdmin ? '<button class="btn sm" data-drop="1" title="照片已失效或重複，從無法辨識區移除">移除</button>' : ''}</div>
     <div class="rl">${resultHtml(st)}</div>
     <div class="nb"${st.sel === '__new' ? '' : ' hidden'}><input type="date" class="pd" value="${st.date}" aria-label="日期"><input class="nc" placeholder="客戶名稱（照單上第二行）" value="${esc(st.cust)}"><select class="nm" aria-label="製單"><option value="">製單人員</option>${MAKERS.map(n => `<option${st.maker === n ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
@@ -373,20 +381,18 @@ function render() {
   if (!$('staffL')) document.body.insertAdjacentHTML('beforeend', `<datalist id="staffL">${STAFF.map(n => `<option value="${n}">`).join('')}</datalist>`);
 }
 function showErr(m) { const e = $('err'); if (e) e.textContent = m; }
-function openLB(urls, i) { gal = urls; gi = i; showLB(); $('lb').classList.add('on'); }
-// 旋轉：記住每張照片轉過的角度（這台電腦、這次開啟期間有效）
-const ROT = new Map();
+function openLB(ids, i) { gal = ids; gi = i; showLB(); $('lb').classList.add('on'); }
 function showLB() {
-  const img = $('lbi');
+  const img = $('lbi'), url = photoUrl(gal[gi], 2000);
   img.onload = drawRot;
   delete img.dataset.retry;
-  img.src = gal[gi];
-  const dv = driveView(gal[gi]), lbd = $('lbd'); lbd.hidden = !dv; if (dv) lbd.href = dv;
+  img.src = url;
+  const dv = driveView(url), lbd = $('lbd'); lbd.hidden = !dv; if (dv) lbd.href = dv;
   $('lb').classList.remove('z'); $('lbp').disabled = gi <= 0; $('lbn').disabled = gi >= gal.length - 1;
   if (img.complete && img.naturalWidth) drawRot();
 }
 function drawRot() {
-  const img = $('lbi'), cv = $('lbc'), r = ((ROT.get(gal[gi]) || 0) % 360 + 360) % 360;
+  const img = $('lbi'), cv = $('lbc'), r = rotOf(gal[gi]);
   if (!r || !img.naturalWidth) { cv.hidden = true; img.hidden = false; return; }
   const w = img.naturalWidth, h = img.naturalHeight, side = r === 90 || r === 270;
   cv.width = side ? h : w; cv.height = side ? w : h;
@@ -395,7 +401,26 @@ function drawRot() {
   c.translate(cv.width / 2, cv.height / 2); c.rotate(r * Math.PI / 180); c.drawImage(img, -w / 2, -h / 2);
   img.hidden = true; cv.hidden = false;
 }
-function rotate(d) { const k = gal[gi]; ROT.set(k, ((ROT.get(k) || 0) + d + 360) % 360); drawRot(); }
+let rotTimer = {};
+function rotate(d) {
+  const k = gal[gi], deg = (rotOf(k) + d + 360) % 360;
+  ROTS.set(k, deg); drawRot(); render();
+  if (DEMO) return;
+  clearTimeout(rotTimer[k]);   // 連續按幾次只存最後的角度
+  rotTimer[k] = setTimeout(() => db.from('photo_rot').upsert({ file_id: k, deg, updated_at: new Date().toISOString(), edited_by: F.me || null }, { onConflict: 'file_id' })
+    .then(r => { if (r.error) showErr('旋轉角度儲存失敗：' + r.error.message); }), 600);
+}
+async function loadRots() {
+  if (DEMO) return;
+  const ids = new Set();
+  rows.forEach(o => photosOf(o).forEach(id => ids.add(id)));
+  pend.forEach(x => ids.add(x.file_id));
+  const all = [...ids].filter(id => !ROTS.has(id));
+  for (let i = 0; i < all.length; i += 150) {
+    const r = await db.from('photo_rot').select('file_id,deg').in('file_id', all.slice(i, i + 150));
+    (r.data || []).forEach(x => ROTS.set(x.file_id, x.deg));
+  }
+}
 
 function bind() {
   const app = $('app');
@@ -413,7 +438,7 @@ function bind() {
       if (st.sel === '__new') { if (!st.cust && st.qc) st.cust = st.qc; pi.querySelector('.nc').value = st.cust; pi.querySelector('.nc').focus(); }
       return;
     }
-    if (b.dataset.pp) { openLB([photoUrl(b.dataset.pp, 2000)], 0); return; }
+    if (b.dataset.pp) { openLB([b.dataset.pp], 0); return; }
     const c = b.closest('.card'); const o = c && rows.get(c.dataset.no);
     if (b.dataset.drop) {
       const pi = b.closest('.pi'), fid = pi.dataset.fid;
@@ -423,7 +448,7 @@ function bind() {
     }
     if (b.dataset.res) { const pi = b.closest('.pi'); pi.querySelector('.err').textContent = ''; b.disabled = true; const msg = await resolvePhoto(pi.dataset.fid); b.disabled = false; if (msg) pi.querySelector('.err').textContent = msg; return; }
     if (!o) return;
-    if (b.dataset.ph) { openLB(photosOf(o).map(id => photoUrl(id, 2000)), +b.dataset.ph); return; }
+    if (b.dataset.ph) { openLB(photosOf(o), +b.dataset.ph); return; }
     if (b.dataset.as) {
       const k = b.dataset.as, n = b.dataset.n;
       const pk = list(eff(o, 'pickers')), ck = list(eff(o, 'checkers'));
