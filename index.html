@@ -131,7 +131,7 @@ const store = { get(k, d) { try { const v = localStorage.getItem('ship-' + k); r
   set(k, v) { try { localStorage.setItem('ship-' + k, JSON.stringify(v)); } catch (e) {} } };
 
 let db = null, rows = new Map(), pend = new Map(), seen = new Set(), live = false, first = true;
-let F = { wh: store.get('wh', '全部'), me: store.get('me', ''), grp: store.get('grp', '全部'), st: store.get('st', '待處理'), date: ymd(new Date()), q: '' };
+let F = { allDates: false, wh: store.get('wh', '全部'), me: store.get('me', ''), grp: store.get('grp', '全部'), st: store.get('st', '待處理'), date: ymd(new Date()), q: '' };
 let gal = [], gi = 0, isAdmin = false;
 const ADM = new Set(), DELASK = new Set();
 
@@ -174,7 +174,8 @@ async function loadAll() {
   let q = db.from('orders').select('*').order('first_at', { ascending: false }).limit(300);
   const s = F.q.trim();
   if (s) { const k = s.replace(/[%,()]/g, ''); q = q.or(`order_no.ilike.%${k}%,customer.ilike.%${k}%,customer_fixed.ilike.%${k}%`); }
-  else { const a = new Date(F.date + 'T00:00:00'), b = new Date(a.getTime() + 86400000); q = q.gte('first_at', a.toISOString()).lt('first_at', b.toISOString()); }
+  // 沒勾「所有日期」時，只找左邊選的那一天
+  if (!s || !F.allDates) { const a = new Date(F.date + 'T00:00:00'), b = new Date(a.getTime() + 86400000); q = q.gte('first_at', a.toISOString()).lt('first_at', b.toISOString()); }
   const [o, u] = await Promise.all([q, db.from('unmatched').select('*').is('resolved_to', null).order('received_at', { ascending: false }).limit(50)]);
   if (o.error || u.error) { showErr((o.error || u.error).message); return; }
   rows = new Map(o.data.map(r => [r.order_no, r])); pend = new Map(u.data.map(r => [r.file_id, r]));
@@ -283,11 +284,15 @@ function shell() {
   <div class="seg" id="grp">${['我的單', '全部', 'A', 'B', '獨立'].map(g => `<button class="chip${F.grp === g ? ' on' : ''}" data-g="${g}">${g === 'A' || g === 'B' ? g + ' 組' : g === '獨立' ? 'Apple' : g === '全部' ? '全部組' : g}</button>`).join('')}</div>
   <div class="seg" id="st">${['待處理', '已處理', '全部'].map(s => `<button class="chip${F.st === s ? ' on' : ''}" data-s="${s}">${s === '全部' ? '全部狀態' : s}</button>`).join('')}<button class="chip red${F.st === '無法辨識' ? ' on' : ''}" data-s="無法辨識" id="pendChip">無法辨識區</button></div>
   <input type="date" id="date" value="${F.date}" aria-label="日期">
-  <input type="search" id="q" placeholder="搜尋單號或客戶名稱（會找所有日期）" value="${esc(F.q)}"></div>
+  <input type="search" id="q" placeholder="搜尋單號或客戶名稱" value="${esc(F.q)}">
+  <label style="display:flex;align-items:center;gap:6px;font-size:14px;white-space:nowrap;cursor:pointer"><input type="checkbox" id="alld"${F.allDates ? ' checked' : ''} style="width:20px;height:20px;min-height:0"> 搜尋所有日期</label></div>
   <main><div class="err" id="err" role="alert"></div><div id="pend"></div><p class="info" id="info"></p><div class="grid" id="grid"></div></main>`;
 }
 function visible() {
+  const k = F.q.trim();
   return [...rows.values()].filter(o => {
+    if (k && !(String(o.order_no).includes(k) || custOf(o).includes(k))) return false;
+    if ((!k || !F.allDates) && ymd(new Date(o.first_at)) !== F.date) return false;
     if (F.wh !== '全部' && !list(o.wh).includes(F.wh)) return false;
     if (F.st === '待處理' && isDone(o)) return false;
     if (F.st === '已處理' && !isDone(o)) return false;
@@ -374,7 +379,7 @@ function render() {
     <div class="nb"${st.sel === '__new' ? '' : ' hidden'}><input type="date" class="pd" value="${st.date}" aria-label="日期"><input class="nc" placeholder="客戶名稱（照單上第二行）" value="${esc(st.cust)}"><select class="nm" aria-label="製單"><option value="">製單人員</option>${MAKERS.map(n => `<option${st.maker === n ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="err"></div></div></div>`; }).join('')}</section>`;
   const v = showPend ? [] : visible();
-  $('info').textContent = showPend ? `${F.wh === '全部' ? '全部倉' : F.wh}・無法辨識區：${p.length} 張` : F.q.trim() ? `搜尋「${F.q.trim()}」：${v.length} 筆` : `${F.date}　${F.wh === '全部' ? '' : F.wh + '・'}${F.grp === '我的單' ? (F.me ? F.me + ' 的單' : '請先在右上角選「我是」') : F.grp === '全部' ? '全部' : F.grp === '獨立' ? 'Apple 的單' : F.grp + ' 組'}・${F.st}：${v.length} 筆`;
+  $('info').textContent = showPend ? `${F.wh === '全部' ? '全部倉' : F.wh}・無法辨識區：${p.length} 張` : F.q.trim() ? `搜尋「${F.q.trim()}」（${F.allDates ? '所有日期' : F.date}）：${v.length} 筆` : `${F.date}　${F.wh === '全部' ? '' : F.wh + '・'}${F.grp === '我的單' ? (F.me ? F.me + ' 的單' : '請先在右上角選「我是」') : F.grp === '全部' ? '全部' : F.grp === '獨立' ? 'Apple 的單' : F.grp + ' 組'}・${F.st}：${v.length} 筆`;
   const keep = document.activeElement && document.activeElement.closest('.card') ? null : 1;
   $('grid').innerHTML = v.length ? v.map(card).join('') : `<div class="empty">${F.grp === '我的單' && !F.me ? '請先在右上角選擇「我是」' : '沒有符合的單'}</div>`;
   v.forEach(o => seen.add(o.order_no + o.updated_at)); first = false;
@@ -476,6 +481,7 @@ function bind() {
     }
     if (t.id === 'me') { F.me = t.value; store.set('me', F.me); render(); }
     if (t.id === 'date') { F.date = t.value || ymd(new Date()); loadAll(); }
+    if (t.id === 'alld') { F.allDates = t.checked; DEMO ? render() : loadAll(); }
   });
   let qt; app.addEventListener('input', e => { const pi = e.target.closest('.pi'); if (pi) { const st = PS.get(pi.dataset.fid), c = e.target.classList; pi.querySelector('.err').textContent = '';
     if (c.contains('nc')) st.cust = e.target.value;
