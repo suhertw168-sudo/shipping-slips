@@ -328,7 +328,9 @@ function card(o) {
   ${isAdmin && ADM.has(o.order_no) ? adminPanel(o, ph) : ''}</article>`;
 }
 function adminPanel(o, ph) {
-  const whs = ['', ...WAREHOUSES, WAREHOUSES.slice().reverse().join('、')];
+  // 倉別選項：單倉、兩倉都有；目前的值不在選項裡也要列出來，避免按儲存時被改掉
+  const whs = ['', ...WAREHOUSES, WAREHOUSES.join('、')];
+  if (o.wh && !whs.includes(o.wh)) whs.push(o.wh);
   return `<div class="adm"><h3>管理者：修改製單、倉別，或刪除這筆訂單</h3>
   <div class="ed"><label>製單<select data-a="maker"><option value="">（未指定）</option>${MAKERS.map(n => `<option${o.maker === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
   <label>倉別<select data-a="wh">${whs.map(w => `<option value="${w}"${(o.wh || '') === w ? ' selected' : ''}>${w || '（未指定）'}</option>`).join('')}</select></label></div>
