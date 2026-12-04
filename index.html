@@ -342,13 +342,54 @@ function adminPanel(o, ph) {
   // 倉別選項：單倉、兩倉都有；目前的值不在選項裡也要列出來，避免按儲存時被改掉
   const whs = ['', ...WAREHOUSES, WAREHOUSES.join('、')];
   if (o.wh && !whs.includes(o.wh)) whs.push(o.wh);
-  return `<div class="adm"><h3>管理者：修改製單、倉別，或刪除這筆訂單</h3>
+  const rn = RENAME.get(o.order_no);
+  return `<div class="adm"><h3>管理者：修改單號、製單、倉別，或刪除這筆訂單</h3>
+  <div class="ed"><label class="full">單號<input data-a2="no" value="${esc(rn ? rn.to : o.order_no)}" inputmode="numeric"></label></div>
+  <div class="act">${rn && rn.merge ? `<span style="color:#d93025;font-size:14px">單號 ${esc(rn.to)} 已經存在（${esc(rn.cust)}），要把這張單合併過去嗎？</span><button class="btn sm danger" data-rn2="1">確定合併</button><button class="btn sm" data-rnno="1">取消</button>` : `<button class="btn sm pri" data-rn="1">更改單號</button>`}</div>
   <div class="ed"><label>製單<select data-a="maker"><option value="">（未指定）</option>${MAKERS.map(n => `<option${o.maker === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
   <label>倉別<select data-a="wh">${whs.map(w => `<option value="${w}"${(o.wh || '') === w ? ' selected' : ''}>${w || '（未指定）'}</option>`).join('')}</select></label></div>
   <div class="act"><button class="btn sm pri" data-asave="1">儲存基本資料</button></div>
   <div class="phs">${ph.map((id, i) => `<div><button class="th" data-ph="${i}" aria-label="看第 ${i + 1} 張"><img loading="lazy" src="${esc(photoUrl(id, 300))}" alt=""${rotCss(id)}></button><button class="btn sm" data-unph="${i}">移回無法辨識區</button></div>`).join('')}</div>
   <div class="act">${DELASK.has(o.order_no) ? `<span style="color:#d93025;font-size:14px">確定刪除？照片會移回無法辨識區重新歸類。</span><button class="btn sm danger" data-adel2="1">確定刪除</button><button class="btn sm" data-adelno="1">取消</button>` : `<button class="btn sm danger" data-adel="1">刪除這筆訂單</button>`}</div>
   <div class="err"></div></div>`;
+}
+/* ---------- 管理者更改單號 ----------
+ * 新單號不存在：整筆資料搬到新單號；新單號已存在：確認後合併過去（照片、倉別合併，空白欄位補上）
+ * 同時記到 order_alias，Apps Script 之後收到舊單號的照片也會自動歸到新單號 */
+const RENAME = new Map();
+function validNo(n) { return /^20\d{9}$/.test(n) || /^20\d{6}-.+-.+$/.test(n); }
+async function renameOrder(o, to, confirmMerge) {
+  const from = o.order_no;
+  if (!validNo(to)) return '單號格式不對：請輸入 11 碼（例如 20261204100），自製單是「日期-製單-客戶」';
+  if (to === from) return '單號沒有改變';
+  let t = rows.get(to);
+  if (!t && !DEMO) { const r = await db.from('orders').select('*').eq('order_no', to).maybeSingle(); if (r.error) return r.error.message; t = r.data; }
+  if (t && !confirmMerge) { RENAME.set(from, { to, merge: true, cust: custOf(t) || '客戶未辨識' }); render(); return ''; }
+  const uni = (a, b) => [...new Set([...(a || []), ...(b || [])])];
+  const now = new Date().toISOString(), by = F.me || null;
+  let row;
+  if (t) {
+    row = { photo_ids: uni(t.photo_ids, o.photo_ids), extra_photo_ids: uni(t.extra_photo_ids, o.extra_photo_ids),
+      wh: uni(list(t.wh), list(o.wh)).join('、') || null, updated_at: now, edited_by: by };
+    ['customer', 'customer_fixed', 'maker', 'grp', 'pickers', 'checkers', 'ocr_pickers', 'ocr_checkers', 'sender'].forEach(k => { if (!t[k] && o[k]) row[k] = o[k]; });
+  } else {
+    row = { ...o, order_no: to, updated_at: now, edited_by: by, note: o.note || '管理者更改單號（原 ' + from + '）' };
+  }
+  if (DEMO) {
+    if (t) Object.assign(t, row); else rows.set(to, row);
+    rows.delete(from);
+  } else {
+    const w = t ? await db.from('orders').update(row).eq('order_no', to) : await db.from('orders').insert(row);
+    if (w.error) return '更改失敗：' + w.error.message;
+    const a = await db.from('order_alias').upsert({ old_no: from, new_no: to, created_by: by }, { onConflict: 'old_no' });
+    if (a.error) return '更改失敗：' + a.error.message;
+    const d = await db.from('orders').delete().eq('order_no', from);
+    if (d.error) return '新單號已建立，但舊單號刪除失敗：' + d.error.message;
+    rows.delete(from); rows.set(to, { ...(t || {}), ...row });
+  }
+  RENAME.delete(from); ADM.delete(from); ADM.delete(to); dayCache.clear(); render();
+  toast(`單號已改為 ${to.split('-')[0]}${t ? '（已合併）' : ''}`);
+  return '';
 }
 async function backToPending(o, ids) {
   const recs = ids.map(id => ({ file_id: id, sender: o.sender || null, received_at: o.first_at, wh: list(o.wh)[0] || null, resolved_to: null }));
@@ -358,6 +399,9 @@ async function backToPending(o, ids) {
 }
 async function adminAct(c, o, b) {
   const err = m => { const e = c.querySelector('.adm .err'); if (e) e.textContent = m; };
+  if (b.dataset.rn) { const m = await renameOrder(o, c.querySelector('[data-a2="no"]').value.trim(), false); if (m) err(m); return; }
+  if (b.dataset.rn2) { const m = await renameOrder(o, RENAME.get(o.order_no).to, true); if (m) err(m); return; }
+  if (b.dataset.rnno) { RENAME.delete(o.order_no); render(); return; }
   if (b.dataset.asave) {
     const patch = {}; c.querySelectorAll('[data-a]').forEach(i => { patch[i.dataset.a] = i.value.trim() || null; });
     patch.grp = groupOf(patch.maker) || null;
@@ -569,7 +613,7 @@ function bind() {
       return;
     }
     if (b.dataset.adm) { ADM.has(o.order_no) ? ADM.delete(o.order_no) : ADM.add(o.order_no); DELASK.delete(o.order_no); render(); return; }
-    if (isAdmin && (b.dataset.asave || b.dataset.unph || b.dataset.adel || b.dataset.adel2 || b.dataset.adelno)) { await adminAct(c, o, b); return; }
+    if (isAdmin && (b.dataset.asave || b.dataset.unph || b.dataset.adel || b.dataset.adel2 || b.dataset.adelno || b.dataset.rn || b.dataset.rn2 || b.dataset.rnno)) { await adminAct(c, o, b); return; }
     if (b.dataset.done) { await save(o.order_no, isDone(o) ? { status: '待處理' } : { status: '已處理', ...(/^(新增照片|後回傳|照片已被收回)/.test(String(o.note || '')) ? { note: null } : {}) }); }
   });
   app.addEventListener('change', e => {
