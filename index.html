@@ -92,19 +92,24 @@ dt{color:var(--mute)}dd{margin:0}
 .empty{color:var(--mute);border:1px dashed var(--line);border-radius:12px;padding:24px;text-align:center}
 .login{max-width:360px;margin:12vh auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;display:grid;gap:12px}
 .err{color:var(--coral);font-size:14px;min-height:1.2em}
-.lb{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;z-index:9;overflow:auto}
-.lb.on{display:block}.lb img,.lb canvas{display:block;max-width:100%;max-height:100vh;width:auto;height:auto;margin:auto;cursor:zoom-in}
-.lb.z img,.lb.z canvas{max-width:none;max-height:none;cursor:zoom-out}
+.lb{position:fixed;inset:0;background:#111;display:none;z-index:9;overflow:auto}
+.lb.on{display:block}
+.lb .stage{display:flex;min-width:100%;min-height:100%;width:max-content;height:max-content;touch-action:none;cursor:grab}
+.lb .stage.drag{cursor:grabbing}
+.lb img,.lb canvas{display:block;margin:auto;max-width:none;max-height:none;user-select:none;-webkit-user-drag:none}
 .lb [hidden]{display:none}
 .lb .ctl{flex-wrap:wrap;justify-content:flex-end}
-.lb .ctl{position:fixed;top:10px;right:10px;display:flex;gap:8px;z-index:10}
+.lb .ctl{position:fixed;top:8px;right:8px;left:8px;display:flex;gap:8px;z-index:10;background:rgba(0,0,0,.65);border-radius:12px;padding:8px}
+.lb .ctl .btn{min-height:40px;padding:6px 12px}
+.lb .zv{color:#fff;min-width:3.5em;text-align:center;align-self:center;font-variant-numeric:tabular-nums}
 .demo{background:var(--lime);color:#0b3029;font-size:13px;padding:6px max(4vw,14px)}
 @media(max-width:600px){.ed{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <div id="app"></div>
-<div class="lb" id="lb"><div class="ctl"><button class="btn" id="lbl" aria-label="向左轉">↺ 左轉</button><button class="btn" id="lbr" aria-label="向右轉">↻ 右轉</button><button class="btn" id="lbp">上一張</button><button class="btn" id="lbn">下一張</button><a class="btn" id="lbd" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">在雲端硬碟開啟</a><button class="btn" id="lbx">關閉</button></div><img id="lbi" alt="揀貨單照片"><canvas id="lbc" hidden></canvas></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="shpA"><feConvolveMatrix order="3" kernelMatrix="0 -0.5 0 -0.5 3 -0.5 0 -0.5 0" preserveAlpha="true"/></filter><filter id="shpB"><feConvolveMatrix order="3" kernelMatrix="0 -1 0 -1 5 -1 0 -1 0" preserveAlpha="true"/></filter></svg>
+<div class="lb" id="lb"><div class="ctl"><button class="btn" id="zo" aria-label="縮小">－</button><span class="zv" id="zv">100%</span><button class="btn" id="zi" aria-label="放大">＋</button><button class="btn" id="zr">重設</button><button class="btn" id="enh">對比：原圖</button><button class="btn" id="lbl" aria-label="向左轉">↺ 左轉</button><button class="btn" id="lbr" aria-label="向右轉">↻ 右轉</button><button class="btn" id="lbp">上一張</button><button class="btn" id="lbn">下一張</button><a class="btn" id="lbd" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">在雲端硬碟開啟</a><button class="btn" id="lbx">關閉</button></div><div class="stage" id="stg"><img id="lbi" alt="揀貨單照片" draggable="false"><canvas id="lbc" hidden></canvas></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
 {
@@ -323,7 +328,7 @@ function card(o) {
     <label>揀貨<input list="staffL" data-f="pickers" value="${esc(pk.join('、'))}" placeholder="多人用、分隔"></label>
     <label>覆核<input list="staffL" data-f="checkers" value="${esc(ck.join('、'))}" placeholder="多人用、分隔"></label>
   </div>
-  <div class="act"><button class="btn pri sm" data-save="1">儲存</button>
+  <div class="act"><button class="btn pri sm" data-save="1">存檔</button>
   <button class="btn sm" data-done="1">${done ? '改回待處理' : '已處理'}</button>${isAdmin ? `<button class="btn sm" data-adm="1">${ADM.has(o.order_no) ? '收起管理' : '管理'}</button>` : ''}<span class="saved" aria-live="polite"></span></div>
   ${isAdmin && ADM.has(o.order_no) ? adminPanel(o, ph) : ''}</article>`;
 }
@@ -351,7 +356,7 @@ async function adminAct(c, o, b) {
     const patch = {}; c.querySelectorAll('[data-a]').forEach(i => { patch[i.dataset.a] = i.value.trim() || null; });
     patch.grp = groupOf(patch.maker) || null;
     ADM.delete(o.order_no); DELASK.delete(o.order_no);   // 儲存後自動收合管理區
-    if (await save(o.order_no, patch)) { const s2 = document.querySelector(`[data-no="${o.order_no}"] .saved`); if (s2) s2.textContent = '已儲存'; }
+    if (await save(o.order_no, patch)) { const s2 = document.querySelector(`[data-no="${o.order_no}"] .saved`); if (s2) s2.textContent = '已存檔'; }
     else ADM.add(o.order_no);
     return;
   }
@@ -395,18 +400,56 @@ function showLB() {
   delete img.dataset.retry;
   img.src = url;
   const dv = driveView(url), lbd = $('lbd'); lbd.hidden = !dv; if (dv) lbd.href = dv;
-  $('lb').classList.remove('z'); $('lbp').disabled = gi <= 0; $('lbn').disabled = gi >= gal.length - 1;
+  $('lbp').disabled = gi <= 0; $('lbn').disabled = gi >= gal.length - 1;
+  zoom = 1; applyEnh();
   if (img.complete && img.naturalWidth) drawRot();
+}
+/* ---------- 放大縮小：按鈕、滑鼠滾輪、手機兩指縮放、拖曳移動、點兩下 ---------- */
+let zoom = 1;
+const ZMAX = 8;
+const curEl = () => $('lbc').hidden ? $('lbi') : $('lbc');
+function natSize() { const el = curEl(); return el.tagName === 'CANVAS' ? [el.width, el.height] : [el.naturalWidth, el.naturalHeight]; }
+function applyZoom(nz, cx, cy) {
+  const lb = $('lb'), el = curEl(), [w, h] = natSize(); if (!w) return;
+  const top = lb.querySelector('.ctl').offsetHeight + 16;   // 工具列的高度（手機會比較高）
+  const vw = lb.clientWidth, vh = lb.clientHeight - top;
+  const fit = Math.min(vw / w, vh / h);
+  const oldW = el.offsetWidth || w * fit * zoom;
+  const r = el.getBoundingClientRect();
+  if (cx == null) { cx = vw / 2; cy = vh / 2 + top; }
+  const rx = (cx - r.left) / (r.width || 1), ry = (cy - r.top) / (r.height || 1);
+  zoom = Math.min(ZMAX, Math.max(1, nz == null ? zoom : nz));
+  const W = Math.round(w * fit * zoom), H = Math.round(h * fit * zoom);
+  el.style.width = W + 'px'; el.style.height = H + 'px';
+  $('stg').style.paddingTop = top + 'px';
+  const n = el.getBoundingClientRect();
+  lb.scrollLeft += (n.left + rx * W) - cx; lb.scrollTop += (n.top + ry * H) - cy;
+  $('zv').textContent = Math.round(zoom * 100) + '%';
+  $('zo').disabled = zoom <= 1; $('zi').disabled = zoom >= ZMAX;
+}
+const ZSTEPS = [1, 1.5, 2, 3, 4, 6, 8];
+function stepZoom(dir, cx, cy) {
+  const next = dir > 0 ? ZSTEPS.find(z => z > zoom + 0.01) : [...ZSTEPS].reverse().find(z => z < zoom - 0.01);
+  applyZoom(next == null ? zoom : next, cx, cy);
+}
+/* ---------- 加強對比：原圖 → 一般 → 強（只改變螢幕上的顯示） ---------- */
+let enh = store.get('enh', 0);
+const ENH = [['原圖', 'none'], ['一般', 'contrast(1.5) brightness(1.05) url(#shpA)'], ['強', 'contrast(2) brightness(1.08) url(#shpB)']];
+function applyEnh() {
+  $('lbi').style.filter = $('lbc').style.filter = ENH[enh][1];
+  $('enh').textContent = '對比：' + ENH[enh][0];
+  $('enh').classList.toggle('pri', enh > 0);
 }
 function drawRot() {
   const img = $('lbi'), cv = $('lbc'), r = rotOf(gal[gi]);
-  if (!r || !img.naturalWidth) { cv.hidden = true; img.hidden = false; return; }
+  if (!r || !img.naturalWidth) { cv.hidden = true; img.hidden = false; applyZoom(); return; }
   const w = img.naturalWidth, h = img.naturalHeight, side = r === 90 || r === 270;
   cv.width = side ? h : w; cv.height = side ? w : h;
   const c = cv.getContext('2d');
   c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height);
   c.translate(cv.width / 2, cv.height / 2); c.rotate(r * Math.PI / 180); c.drawImage(img, -w / 2, -h / 2);
   img.hidden = true; cv.hidden = false;
+  applyZoom();
 }
 let rotTimer = {};
 function rotate(d) {
@@ -467,7 +510,7 @@ function bind() {
       if ('customer_fixed' in patch) patch.customer_fixed = patch.customer_fixed && patch.customer_fixed !== (o.customer || '') ? patch.customer_fixed : null;
       const bad = [...list(patch.pickers), ...list(patch.checkers)].filter(n => !STAFF.includes(n));
       if (bad.length) { c.querySelector('.saved').textContent = '名單裡沒有：' + bad.join('、'); return; }
-      if (await save(o.order_no, patch)) { const s = document.querySelector(`[data-no="${o.order_no}"] .saved`); if (s) s.textContent = '已儲存'; }
+      if (await save(o.order_no, patch)) { const s = document.querySelector(`[data-no="${o.order_no}"] .saved`); if (s) s.textContent = '已存檔'; }
       return;
     }
     if (b.dataset.adm) { ADM.has(o.order_no) ? ADM.delete(o.order_no) : ADM.add(o.order_no); DELASK.delete(o.order_no); render(); return; }
@@ -490,8 +533,30 @@ function bind() {
     if (c.contains('qn') || c.contains('qc')) { st[c.contains('qn') ? 'qn' : 'qc'] = e.target.value; runSearch(pi); }
     return; } if (e.target.id === 'q') { F.q = e.target.value; clearTimeout(qt); qt = setTimeout(DEMO ? render : loadAll, 350); } });
   app.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest('.pi')) e.target.closest('.pi').querySelector('[data-res]').click(); });
-  $('lbi').addEventListener('click', () => $('lb').classList.toggle('z'));
-  $('lbc').addEventListener('click', () => $('lb').classList.toggle('z'));
+  $('zi').addEventListener('click', () => stepZoom(1));
+  $('zo').addEventListener('click', () => stepZoom(-1));
+  $('zr').addEventListener('click', () => applyZoom(1));
+  $('enh').addEventListener('click', () => { enh = (enh + 1) % ENH.length; store.set('enh', enh); applyEnh(); });
+  const lb = $('lb'), stg = $('stg');
+  lb.addEventListener('wheel', e => { if (!lb.classList.contains('on')) return; e.preventDefault();
+    applyZoom(zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY); }, { passive: false });
+  stg.addEventListener('dblclick', e => applyZoom(zoom > 1.01 ? 1 : 2.5, e.clientX, e.clientY));
+  // 拖曳移動、兩指縮放（滑鼠和觸控共用）
+  const pts = new Map(); let pinch = null, moved = 0, lastTap = 0;
+  stg.addEventListener('pointerdown', e => { if (e.target.closest('.ctl')) return; stg.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0; stg.classList.add('drag');
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: zoom }; } });
+  stg.addEventListener('pointermove', e => {
+    const p = pts.get(e.pointerId); if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size >= 2 && pinch) { const [a, b] = [...pts.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y);
+      applyZoom(pinch.z * d / pinch.d, (a.x + b.x) / 2, (a.y + b.y) / 2); moved += 10; return; }
+    lb.scrollLeft -= dx; lb.scrollTop -= dy; moved += Math.abs(dx) + Math.abs(dy);
+  });
+  const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) stg.classList.remove('drag');
+    // 手機點兩下放大／還原
+    if (e.pointerType === 'touch' && moved < 8) { const t = Date.now(); if (t - lastTap < 300) { applyZoom(zoom > 1.01 ? 1 : 2.5, e.clientX, e.clientY); lastTap = 0; } else lastTap = t; } };
+  stg.addEventListener('pointerup', up); stg.addEventListener('pointercancel', up);
+  window.addEventListener('resize', () => { if (lb.classList.contains('on')) applyZoom(); });
   $('lbl').addEventListener('click', () => rotate(-90));
   $('lbr').addEventListener('click', () => rotate(90));
   $('lbx').addEventListener('click', () => $('lb').classList.remove('on'));
@@ -502,6 +567,9 @@ function bind() {
     if (e.key === 'Escape') $('lb').classList.remove('on');
     if (e.key === 'ArrowLeft') $('lbp').click(); if (e.key === 'ArrowRight') $('lbn').click();
     if (e.key === 'r' || e.key === 'R') rotate(90);
+    if (e.key === '+' || e.key === '=') stepZoom(1);
+    if (e.key === '-') stepZoom(-1);
+    if (e.key === '0') applyZoom(1);
   });
 }
 
