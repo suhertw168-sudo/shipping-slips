@@ -101,6 +101,11 @@ dt{color:var(--mute)}dd{margin:0}
 .lb .ctl{flex-wrap:wrap;justify-content:flex-end}
 .lb .ctl{position:fixed;top:8px;right:8px;left:8px;display:flex;gap:8px;z-index:10;background:rgba(0,0,0,.65);border-radius:12px;padding:8px}
 .lb .ctl .btn{min-height:40px;padding:6px 12px}
+.lb .lbinfo{flex-basis:100%;color:#fff;font-size:15px;line-height:1.4}.lb .lbinfo:empty{display:none}
+.lb .lbinfo b{font-size:17px;margin-right:6px}.lb .lbinfo .st{display:inline-block;margin-left:6px;padding:0 8px;border-radius:6px;background:#e6f5c8;color:#0b3029;font-size:13px}
+.lb .lbinfo .st.wait{background:#555;color:#fff}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#00463c;color:#fff;padding:12px 20px;border-radius:12px;z-index:20;font-size:15px;opacity:0;pointer-events:none;transition:opacity .25s}
+.toast.on{opacity:1}
 .lb .zv{color:#fff;min-width:3.5em;text-align:center;align-self:center;font-variant-numeric:tabular-nums}
 .demo{background:var(--lime);color:#0b3029;font-size:13px;padding:6px max(4vw,14px)}
 @media(max-width:600px){.ed{grid-template-columns:1fr}}
@@ -109,7 +114,8 @@ dt{color:var(--mute)}dd{margin:0}
 <body>
 <div id="app"></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="shpA"><feConvolveMatrix order="3" kernelMatrix="0 -0.5 0 -0.5 3 -0.5 0 -0.5 0" preserveAlpha="true"/></filter><filter id="shpB"><feConvolveMatrix order="3" kernelMatrix="0 -1 0 -1 5 -1 0 -1 0" preserveAlpha="true"/></filter></svg>
-<div class="lb" id="lb"><div class="ctl"><button class="btn" id="zo" aria-label="縮小">－</button><span class="zv" id="zv">100%</span><button class="btn" id="zi" aria-label="放大">＋</button><button class="btn" id="zr">重設</button><button class="btn" id="enh">對比：原圖</button><button class="btn" id="lbl" aria-label="向左轉">↺ 左轉</button><button class="btn" id="lbr" aria-label="向右轉">↻ 右轉</button><button class="btn" id="lbp">上一張</button><button class="btn" id="lbn">下一張</button><a class="btn" id="lbd" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">在雲端硬碟開啟</a><button class="btn" id="lbx">關閉</button></div><div class="stage" id="stg"><img id="lbi" alt="揀貨單照片" draggable="false"><canvas id="lbc" hidden></canvas></div></div>
+<div class="toast" id="toast" role="status"></div>
+<div class="lb" id="lb"><div class="ctl"><div class="lbinfo" id="lbinfo"></div><button class="btn" id="zo" aria-label="縮小">－</button><span class="zv" id="zv">100%</span><button class="btn" id="zi" aria-label="放大">＋</button><button class="btn" id="zr">重設</button><button class="btn" id="enh">對比：原圖</button><button class="btn" id="lbl" aria-label="向左轉">↺ 左轉</button><button class="btn" id="lbr" aria-label="向右轉">↻ 右轉</button><button class="btn" id="lbp">上一張</button><button class="btn" id="lbn">下一張</button><button class="btn pri" id="lbdone" hidden>已處理（Enter）</button><a class="btn" id="lbd" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">在雲端硬碟開啟</a><button class="btn" id="lbx">關閉</button></div><div class="stage" id="stg"><img id="lbi" alt="揀貨單照片" draggable="false"><canvas id="lbc" hidden></canvas></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
 {
@@ -390,17 +396,67 @@ function render() {
   const keep = document.activeElement && document.activeElement.closest('.card') ? null : 1;
   $('grid').innerHTML = v.length ? v.map(card).join('') : `<div class="empty">${F.grp === '我的單' && !F.me ? '請先在右上角選擇「我是」' : '沒有符合的單'}</div>`;
   v.forEach(o => seen.add(o.order_no + o.updated_at)); first = false;
+  if (NAV && $('lb').classList.contains('on')) lbInfo();   // 照片畫面開著時，資訊跟著更新
   if (!$('staffL')) document.body.insertAdjacentHTML('beforeend', `<datalist id="staffL">${STAFF.map(n => `<option value="${n}">`).join('')}</datalist>`);
 }
 function showErr(m) { const e = $('err'); if (e) e.textContent = m; }
-function openLB(ids, i) { gal = ids; gi = i; showLB(); $('lb').classList.add('on'); }
+/* ---------- 照片瀏覽：依目前篩選條件，一張單接一張單看 ----------
+ * NAV 有值：從訂單卡片打開，可以用 ← → 跨客人切換，並在照片畫面按「已處理」
+ * NAV 是 null：從無法辨識區打開，只看那一張 */
+let NAV = null;
+function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2500); }
+function openLB(ids, i) { NAV = null; gal = ids; gi = i; showLB(); $('lb').classList.add('on'); }
+const navList = () => visible().map(o => o.order_no);
+function openOrder(no, pi) {
+  const o = rows.get(no); if (!o) return false;
+  const ph = photosOf(o);
+  NAV = { no, idx: navList().indexOf(no) };
+  gal = ph; gi = pi < 0 ? ph.length - 1 : Math.min(pi || 0, ph.length - 1);
+  if (!ph.length) return false;
+  showLB(); $('lb').classList.add('on'); return true;
+}
+// 往前／往後一張：先換這張單的照片，到底了就換上一個／下一個客人
+function step(dir) {
+  if (!NAV) { const n = gi + dir; if (n >= 0 && n < gal.length) { gi = n; showLB(); } return; }
+  const n = gi + dir;
+  if (n >= 0 && n < gal.length) { gi = n; showLB(); return; }
+  const list = navList(); let k = list.indexOf(NAV.no); if (k < 0) k = dir > 0 ? NAV.idx - 1 : NAV.idx;
+  for (k += dir; k >= 0 && k < list.length; k += dir) if (openOrder(list[k], dir > 0 ? 0 : -1)) return;
+  toast(dir > 0 ? '已經是最後一張單了' : '已經是第一張單了');
+}
+// 照片畫面按「已處理」：標成已處理，自動跳到下一個客人
+async function lbDone() {
+  if (!NAV) return;
+  const o = rows.get(NAV.no); if (!o) return;
+  const list = navList(), k = list.indexOf(NAV.no), nextNo = list.slice(k + 1).find(n => photosOf(rows.get(n)).length);
+  if (isDone(o)) { if (nextNo) openOrder(nextNo, 0); else toast('已經是最後一張單了'); return; }
+  const ok = await save(o.order_no, { status: '已處理', ...(/^(新增照片|後回傳|照片已被收回)/.test(String(o.note || '')) ? { note: null } : {}) });
+  if (!ok) return;
+  toast(`${o.order_no.split('-')[0]} ${custOf(o)} 已處理`);
+  if (nextNo && openOrder(nextNo, 0)) return;
+  $('lb').classList.remove('on'); NAV = null;
+  toast('這個篩選條件的單都處理完了');
+}
+function lbInfo() {
+  const box = $('lbinfo'), done = $('lbdone');
+  if (!NAV) { box.innerHTML = ''; done.hidden = true; return; }
+  const o = rows.get(NAV.no), list = navList(), k = list.indexOf(NAV.no);
+  if (!o) { box.innerHTML = ''; done.hidden = true; return; }
+  box.innerHTML = `<b>${esc(String(o.order_no).split('-')[0])}</b>${esc(custOf(o) || '客戶未辨識')}｜${esc(o.maker || '?')} 製單｜揀 ${esc(eff(o, 'pickers') || '—')}・覆 ${esc(eff(o, 'checkers') || '—')}` +
+    `<span class="st${isDone(o) ? '' : ' wait'}">${isDone(o) ? '已處理' : '待處理'}</span><br><span style="opacity:.75">第 ${k + 1}／${list.length} 張單・照片 ${gi + 1}／${gal.length}</span>`;
+  done.hidden = false;
+  done.textContent = isDone(o) ? '下一張單（Enter）' : '已處理（Enter）';
+}
 function showLB() {
   const img = $('lbi'), url = photoUrl(gal[gi], 2000);
   img.onload = drawRot;
   delete img.dataset.retry;
   img.src = url;
   const dv = driveView(url), lbd = $('lbd'); lbd.hidden = !dv; if (dv) lbd.href = dv;
-  $('lbp').disabled = gi <= 0; $('lbn').disabled = gi >= gal.length - 1;
+  if (NAV) { const list = navList(), k = list.indexOf(NAV.no);
+    $('lbp').disabled = gi <= 0 && k <= 0; $('lbn').disabled = gi >= gal.length - 1 && k >= list.length - 1 && k >= 0; }
+  else { $('lbp').disabled = gi <= 0; $('lbn').disabled = gi >= gal.length - 1; }
+  lbInfo();
   zoom = 1; applyEnh();
   if (img.complete && img.naturalWidth) drawRot();
 }
@@ -498,7 +554,7 @@ function bind() {
     }
     if (b.dataset.res) { const pi = b.closest('.pi'); pi.querySelector('.err').textContent = ''; b.disabled = true; const msg = await resolvePhoto(pi.dataset.fid); b.disabled = false; if (msg) pi.querySelector('.err').textContent = msg; return; }
     if (!o) return;
-    if (b.dataset.ph) { openLB(photosOf(o), +b.dataset.ph); return; }
+    if (b.dataset.ph) { openOrder(o.order_no, +b.dataset.ph); return; }
     if (b.dataset.as) {
       const k = b.dataset.as, n = b.dataset.n;
       const pk = list(eff(o, 'pickers')), ck = list(eff(o, 'checkers'));
@@ -559,13 +615,16 @@ function bind() {
   window.addEventListener('resize', () => { if (lb.classList.contains('on')) applyZoom(); });
   $('lbl').addEventListener('click', () => rotate(-90));
   $('lbr').addEventListener('click', () => rotate(90));
-  $('lbx').addEventListener('click', () => $('lb').classList.remove('on'));
-  $('lbp').addEventListener('click', () => { if (gi > 0) { gi--; showLB(); } });
-  $('lbn').addEventListener('click', () => { if (gi < gal.length - 1) { gi++; showLB(); } });
+  $('lbx').addEventListener('click', () => { $('lb').classList.remove('on'); NAV = null; });
+  $('lbp').addEventListener('click', () => step(-1));
+  $('lbn').addEventListener('click', () => step(1));
+  $('lbdone').addEventListener('click', lbDone);
   document.addEventListener('keydown', e => {
     if (!$('lb').classList.contains('on')) return;
-    if (e.key === 'Escape') $('lb').classList.remove('on');
-    if (e.key === 'ArrowLeft') $('lbp').click(); if (e.key === 'ArrowRight') $('lbn').click();
+    if (e.key === 'Escape') { $('lb').classList.remove('on'); NAV = null; }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+    if (e.key === 'Enter' && NAV && !e.repeat) { e.preventDefault(); lbDone(); }
     if (e.key === 'r' || e.key === 'R') rotate(90);
     if (e.key === '+' || e.key === '=') stepZoom(1);
     if (e.key === '-') stepZoom(-1);
