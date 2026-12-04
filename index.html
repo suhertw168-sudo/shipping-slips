@@ -381,7 +381,8 @@ async function renameOrder(o, to, confirmMerge) {
   } else {
     const w = t ? await db.from('orders').update(row).eq('order_no', to) : await db.from('orders').insert(row);
     if (w.error) return '更改失敗：' + w.error.message;
-    const a = await db.from('order_alias').upsert({ old_no: from, new_no: to, created_by: by }, { onConflict: 'old_no' });
+    // 記下「舊單號 → 新單號」；新單號本身如果以前被改掉過（例如改回原來的號碼），也一併取消那筆紀錄
+    const a = await db.from('order_alias').upsert([{ old_no: from, new_no: to, created_by: by }, { old_no: to, new_no: to, created_by: by }], { onConflict: 'old_no' });
     if (a.error) return '更改失敗：' + a.error.message;
     const d = await db.from('orders').delete().eq('order_no', from);
     if (d.error) return '新單號已建立，但舊單號刪除失敗：' + d.error.message;
