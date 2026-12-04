@@ -142,7 +142,7 @@ const store = { get(k, d) { try { const v = localStorage.getItem('ship-' + k); r
   set(k, v) { try { localStorage.setItem('ship-' + k, JSON.stringify(v)); } catch (e) {} } };
 
 let db = null, rows = new Map(), pend = new Map(), seen = new Set(), live = false, first = true;
-let F = { allDates: false, wh: store.get('wh', '全部'), me: store.get('me', ''), grp: store.get('grp', '全部'), st: store.get('st', '待處理'), date: ymd(new Date()), q: '' };
+let F = { sort: store.get('sort', 'new'), allDates: false, wh: store.get('wh', '全部'), me: store.get('me', ''), grp: store.get('grp', '全部'), st: store.get('st', '待處理'), date: ymd(new Date()), q: '' };
 let gal = [], gi = 0, isAdmin = false;
 const ADM = new Set(), DELASK = new Set();
 
@@ -294,6 +294,7 @@ function shell() {
   <div class="bar"><div class="seg" id="wh">${['全部', ...WAREHOUSES].map(w => `<button class="chip${F.wh === w ? ' on' : ''}" data-w="${w}">${w === '全部' ? '全部倉' : w}</button>`).join('')}</div>
   <div class="seg" id="grp">${['我的單', '全部', 'A', 'B', '獨立'].map(g => `<button class="chip${F.grp === g ? ' on' : ''}" data-g="${g}">${g === 'A' || g === 'B' ? g + ' 組' : g === '獨立' ? 'Apple' : g === '全部' ? '全部組' : g}</button>`).join('')}</div>
   <div class="seg" id="st">${['待處理', '已處理', '全部'].map(s => `<button class="chip${F.st === s ? ' on' : ''}" data-s="${s}">${s === '全部' ? '全部狀態' : s}</button>`).join('')}<button class="chip red${F.st === '無法辨識' ? ' on' : ''}" data-s="無法辨識" id="pendChip">無法辨識區</button></div>
+  <button class="chip" id="sortBtn" title="切換排序">${F.sort === 'old' ? '排序：舊 → 新' : '排序：新 → 舊'}</button>
   <input type="date" id="date" value="${F.date}" aria-label="日期">
   <input type="search" id="q" placeholder="搜尋單號或客戶名稱" value="${esc(F.q)}">
   <label style="display:flex;align-items:center;gap:6px;font-size:14px;white-space:nowrap;cursor:pointer"><input type="checkbox" id="alld"${F.allDates ? ' checked' : ''} style="width:20px;height:20px;min-height:0"> 搜尋所有日期</label></div>
@@ -310,7 +311,7 @@ function visible() {
     if (F.grp === '我的單') return F.me && o.maker === F.me;
     if (F.grp !== '全部') return o.grp === F.grp;
     return true;
-  }).sort((a, b) => new Date(b.first_at) - new Date(a.first_at));
+  }).sort((a, b) => (new Date(b.first_at) - new Date(a.first_at)) * (F.sort === 'old' ? -1 : 1));
 }
 function staffChips(arr) { return arr.length ? arr.map(esc).join('、') : '<span class="ocr">未辨識</span>'; }
 function card(o) {
@@ -427,7 +428,8 @@ async function adminAct(c, o, b) {
 }
 function render() {
   if (!$('grid')) return;
-  const p = [...pend.values()].filter(x => F.wh === '全部' || !x.wh || x.wh === F.wh);
+  const p = [...pend.values()].filter(x => F.wh === '全部' || !x.wh || x.wh === F.wh)
+    .sort((a, b) => (new Date(b.received_at) - new Date(a.received_at)) * (F.sort === 'old' ? -1 : 1));
   const pc = $('pendChip'); if (pc) pc.innerHTML = '無法辨識區' + (p.length ? `<b>${p.length}</b>` : '');
   const showPend = F.st === '無法辨識';
   $('grid').hidden = showPend;
@@ -577,6 +579,7 @@ function bind() {
   app.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'out') { await db.auth.signOut(); location.reload(); return; }
+    if (b.id === 'sortBtn') { F.sort = F.sort === 'old' ? 'new' : 'old'; store.set('sort', F.sort); b.textContent = F.sort === 'old' ? '排序：舊 → 新' : '排序：新 → 舊'; render(); return; }
     if (b.dataset.w) { F.wh = b.dataset.w; store.set('wh', F.wh); b.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b)); render(); return; }
     if (b.dataset.g) { F.grp = b.dataset.g; store.set('grp', F.grp); b.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b)); render(); return; }
     if (b.dataset.s) { F.st = b.dataset.s; store.set('st', F.st); b.parentNode.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b)); render(); return; }
