@@ -115,7 +115,7 @@ dt{color:var(--mute)}dd{margin:0}
 <div id="app"></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="shpA"><feConvolveMatrix order="3" kernelMatrix="0 -0.5 0 -0.5 3 -0.5 0 -0.5 0" preserveAlpha="true"/></filter><filter id="shpB"><feConvolveMatrix order="3" kernelMatrix="0 -1 0 -1 5 -1 0 -1 0" preserveAlpha="true"/></filter></svg>
 <div class="toast" id="toast" role="status"></div>
-<div class="lb" id="lb"><div class="ctl"><div class="lbinfo" id="lbinfo"></div><button class="btn" id="zo" aria-label="縮小">－</button><span class="zv" id="zv">100%</span><button class="btn" id="zi" aria-label="放大">＋</button><button class="btn" id="zr">重設</button><button class="btn" id="enh">對比：原圖</button><button class="btn" id="lbl" aria-label="向左轉">↺ 左轉</button><button class="btn" id="lbr" aria-label="向右轉">↻ 右轉</button><button class="btn" id="lbp">上一張</button><button class="btn" id="lbn">下一張</button><button class="btn pri" id="lbdone" hidden>已處理（Enter）</button><a class="btn" id="lbd" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">在雲端硬碟開啟</a><button class="btn" id="lbx">關閉</button></div><div class="stage" id="stg"><img id="lbi" alt="揀貨單照片" draggable="false"><canvas id="lbc" hidden></canvas></div></div>
+<div class="lb" id="lb"><div class="ctl"><div class="lbinfo" id="lbinfo"></div><button class="btn" id="zo" aria-label="縮小">－</button><span class="zv" id="zv">100%</span><button class="btn" id="zi" aria-label="放大">＋</button><button class="btn" id="zr">重設</button><button class="btn" id="enh">對比：原圖</button><button class="btn" id="lbl" aria-label="向左轉">↺ 左轉</button><button class="btn" id="lbr" aria-label="向右轉">↻ 右轉</button><button class="btn" id="lbp">上一張照片</button><button class="btn" id="lbn">下一張照片</button><button class="btn pri" id="lbdone" hidden>已處理（Enter）</button><a class="btn" id="lbd" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">在雲端硬碟開啟</a><button class="btn" id="lbx">關閉</button></div><div class="stage" id="stg"><img id="lbi" alt="揀貨單照片" draggable="false"><canvas id="lbc" hidden></canvas></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
 {
@@ -410,19 +410,16 @@ const navList = () => visible().map(o => o.order_no);
 function openOrder(no, pi) {
   const o = rows.get(no); if (!o) return false;
   const ph = photosOf(o);
-  NAV = { no, idx: navList().indexOf(no) };
+  NAV = { no, idx: navList().indexOf(no), seen: new Set() };
   gal = ph; gi = pi < 0 ? ph.length - 1 : Math.min(pi || 0, ph.length - 1);
   if (!ph.length) return false;
   showLB(); $('lb').classList.add('on'); return true;
 }
-// 往前／往後一張：先換這張單的照片，到底了就換上一個／下一個客人
+// ← →：只在同一個客人的照片之間切換；換客人要按 Enter（標成已處理）
 function step(dir) {
-  if (!NAV) { const n = gi + dir; if (n >= 0 && n < gal.length) { gi = n; showLB(); } return; }
   const n = gi + dir;
   if (n >= 0 && n < gal.length) { gi = n; showLB(); return; }
-  const list = navList(); let k = list.indexOf(NAV.no); if (k < 0) k = dir > 0 ? NAV.idx - 1 : NAV.idx;
-  for (k += dir; k >= 0 && k < list.length; k += dir) if (openOrder(list[k], dir > 0 ? 0 : -1)) return;
-  toast(dir > 0 ? '已經是最後一張單了' : '已經是第一張單了');
+  if (NAV) toast(dir > 0 ? '這張單的照片看完了，按 Enter 標成已處理' : '已經是這張單的第一張照片');
 }
 // 照片畫面按「已處理」：標成已處理，自動跳到下一個客人
 async function lbDone() {
@@ -430,6 +427,9 @@ async function lbDone() {
   const o = rows.get(NAV.no); if (!o) return;
   const list = navList(), k = list.indexOf(NAV.no), nextNo = list.slice(k + 1).find(n => photosOf(rows.get(n)).length);
   if (isDone(o)) { if (nextNo) openOrder(nextNo, 0); else toast('已經是最後一張單了'); return; }
+  // 防呆：還有照片沒看過，先跳到沒看的那張
+  const unseen = gal.findIndex((_, i) => !NAV.seen.has(i));
+  if (unseen >= 0) { gi = unseen; showLB(); toast(`還有照片沒看（第 ${unseen + 1} 張），看完再按 Enter`); return; }
   const ok = await save(o.order_no, { status: '已處理', ...(/^(新增照片|後回傳|照片已被收回)/.test(String(o.note || '')) ? { note: null } : {}) });
   if (!ok) return;
   toast(`${o.order_no.split('-')[0]} ${custOf(o)} 已處理`);
@@ -443,7 +443,7 @@ function lbInfo() {
   const o = rows.get(NAV.no), list = navList(), k = list.indexOf(NAV.no);
   if (!o) { box.innerHTML = ''; done.hidden = true; return; }
   box.innerHTML = `<b>${esc(String(o.order_no).split('-')[0])}</b>${esc(custOf(o) || '客戶未辨識')}｜${esc(o.maker || '?')} 製單｜揀 ${esc(eff(o, 'pickers') || '—')}・覆 ${esc(eff(o, 'checkers') || '—')}` +
-    `<span class="st${isDone(o) ? '' : ' wait'}">${isDone(o) ? '已處理' : '待處理'}</span><br><span style="opacity:.75">第 ${k + 1}／${list.length} 張單・照片 ${gi + 1}／${gal.length}</span>`;
+    `<span class="st${isDone(o) ? '' : ' wait'}">${isDone(o) ? '已處理' : '待處理'}</span><br><span style="opacity:.75">第 ${k + 1}／${list.length} 張單・照片 ${gi + 1}／${gal.length}${gal.length > 1 && gi === gal.length - 1 ? '（最後一張）' : ''}${gal.length > 1 && NAV.seen.size < gal.length ? `・還有 ${gal.length - NAV.seen.size} 張沒看` : ''}</span>`;
   done.hidden = false;
   done.textContent = isDone(o) ? '下一張單（Enter）' : '已處理（Enter）';
 }
@@ -453,9 +453,8 @@ function showLB() {
   delete img.dataset.retry;
   img.src = url;
   const dv = driveView(url), lbd = $('lbd'); lbd.hidden = !dv; if (dv) lbd.href = dv;
-  if (NAV) { const list = navList(), k = list.indexOf(NAV.no);
-    $('lbp').disabled = gi <= 0 && k <= 0; $('lbn').disabled = gi >= gal.length - 1 && k >= list.length - 1 && k >= 0; }
-  else { $('lbp').disabled = gi <= 0; $('lbn').disabled = gi >= gal.length - 1; }
+  if (NAV) NAV.seen.add(gi);
+  $('lbp').disabled = gi <= 0; $('lbn').disabled = gi >= gal.length - 1;
   lbInfo();
   zoom = 1; applyEnh();
   if (img.complete && img.naturalWidth) drawRot();
