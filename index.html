@@ -56,6 +56,8 @@ main{padding:16px max(4vw,14px) 60px}
 .tag.st{background:var(--lime);color:#0b3029}.tag.wait{background:var(--soft)}
 dl{display:grid;grid-template-columns:3.2em 1fr;gap:4px 8px;margin:8px 0;font-size:15px}
 dt{color:var(--mute)}dd{margin:0}
+dl.proc{grid-template-columns:5.6em 1fr}
+.whbox{border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin:0;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px}.whbox legend{color:var(--mute);padding:0 4px}.whbox label{display:flex;align-items:center;gap:6px;cursor:pointer}.whbox input{width:20px;height:20px;min-height:0}
 .ocr{font-size:12px;color:var(--mute)}
 .uns{background:color-mix(in srgb,var(--coral) 12%,transparent);border:1px solid color-mix(in srgb,var(--coral) 40%,transparent);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:14px}
 .uns b{color:var(--coral)}.uns .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px}
@@ -126,7 +128,7 @@ dt{color:var(--mute)}dd{margin:0}
 /* ===== 設定：填入 Supabase 的 Project URL 和 publishable（anon）key；留空就是展示模式 ===== */
 const CONFIG = { url: 'https://knbugeihnpghedoqlygt.supabase.co', key: 'sb_publishable_US-NByX4jWnWpCXdWI7oMg_ZCxlMsDr' };
 let CS_GROUPS = { A: ['Nina','Amber','Tina','Vivi','Dora'], B: ['Sophia','Rita','Winnie','Saber','Helen'], 獨立: ['Apple'] };
-const WAREHOUSES = ['總倉', '大倉'];
+const WAREHOUSES = ['總倉', '大倉', '加工'];
 let STAFF = ['Roy','David','Jay','Hank','Allen','Jack','Bill','Henry','Andy','Eric','Luna','Anna','Vicky','Wendy','Anne','Grace','Mio','Mina','Joan','Ada'];
 /* ====================================================================================== */
 let MAKERS = Object.values(CS_GROUPS).flat();
@@ -162,10 +164,12 @@ document.addEventListener('error', e => {
 const photosOf = o => [...(o.photo_ids || []), ...(o.extra_photo_ids || [])];
 const isDone = o => o.status === '已處理' || o.status === '已建託運單';
 const eff = (o, k) => o[k] != null && o[k] !== '' ? o[k] : (o['ocr_' + k] || '');
+// 加工單：倉別有「加工」，或已經有第二次覆核
+const isProc = o => list(o.wh).includes('加工') || !!eff(o, 'checkers2');
 
 /* ---------- 展示模式假資料 ---------- */
-function fakePhoto(no, cust, a, b, maker) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="560"><rect width="800" height="560" fill="#666"/><rect x="20" y="20" width="760" height="520" fill="#fafaf7"/><text x="400" y="80" font-size="40" text-anchor="middle" fill="#222" letter-spacing="30">撿貨單</text><text x="40" y="130" font-size="20" fill="#222">客戶名稱 ${esc(cust)}</text><text x="500" y="130" font-size="20" fill="#222">貨單號碼 ${no}</text>${[0,1,2,3,4].map(i => `<line x1="40" y1="${180+i*50}" x2="760" y2="${180+i*50}" stroke="#bbb"/><ellipse cx="${440+i*37}" cy="${205+i*50}" rx="18" ry="14" fill="none" stroke="#c0392b" stroke-width="2.5"/>`).join('')}<text x="230" y="502" font-size="18" fill="#333">撿貨</text><rect x="290" y="482" width="70" height="28" fill="none" stroke="#c0392b"/><text x="325" y="502" font-size="17" text-anchor="middle" fill="#c0392b">${a}</text><text x="400" y="502" font-size="18" fill="#333">覆核</text><rect x="455" y="482" width="70" height="28" fill="none" stroke="#c0392b"/><text x="490" y="502" font-size="17" text-anchor="middle" fill="#c0392b">${b}</text><text x="570" y="502" font-size="18" fill="#333">製單 ${maker}</text><text x="40" y="160" font-size="15" fill="#888">展示用假照片</text></svg>`;
+function fakePhoto(no, cust, a, b, maker, c) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="560"><rect width="800" height="560" fill="#666"/><rect x="20" y="20" width="760" height="520" fill="#fafaf7"/><text x="400" y="80" font-size="40" text-anchor="middle" fill="#222" letter-spacing="30">撿貨單</text><text x="40" y="130" font-size="20" fill="#222">客戶名稱 ${esc(cust)}</text><text x="500" y="130" font-size="20" fill="#222">貨單號碼 ${no}</text>${[0,1,2,3,4].map(i => `<line x1="40" y1="${180+i*50}" x2="760" y2="${180+i*50}" stroke="#bbb"/><ellipse cx="${440+i*37}" cy="${205+i*50}" rx="18" ry="14" fill="none" stroke="#c0392b" stroke-width="2.5"/>`).join('')}<text x="230" y="502" font-size="18" fill="#333">撿貨</text><rect x="290" y="482" width="70" height="28" fill="none" stroke="#c0392b"/><text x="325" y="502" font-size="17" text-anchor="middle" fill="#c0392b">${a}</text><text x="400" y="502" font-size="18" fill="#333">覆核</text><rect x="455" y="482" width="70" height="28" fill="none" stroke="#c0392b"/><text x="490" y="502" font-size="17" text-anchor="middle" fill="#c0392b">${b}</text><text x="570" y="502" font-size="18" fill="#333">製單 ${maker}</text>${c ? `<text x="560" y="440" font-size="16" fill="#1a3fa0">② 加工完成</text><rect x="680" y="420" width="70" height="28" fill="none" stroke="#c0392b"/><text x="715" y="440" font-size="17" text-anchor="middle" fill="#c0392b">${c}</text>` : ''}<text x="40" y="160" font-size="15" fill="#888">展示用假照片</text></svg>`;
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 function demoData() {
@@ -178,7 +182,12 @@ function demoData() {
    mk('314', '新盛衣業有限公司', 'Winnie', 'B', 'Bill、Joan', 'Henry', 'Mio', 95, { photo_ids: [fakePhoto(P + '314', '新盛衣業有限公司', 'Bill', 'Henry', 'Winnie'), fakePhoto(P + '314', '新盛衣業有限公司', 'Joan', 'Mio', 'Winnie')] }),
    mk('318', '匯雅企業社', 'Rita', 'B', 'Anna', '', '', 40),
    mk('322', '爽動有限公司', 'Nina', 'A', '', '', 'Jack、Grace', 12),
-   mk('325', '晨光運動用品社', 'Tina', 'A', 'David', 'Luna', '', 4)].forEach(o => rows.set(o.order_no, o));
+   mk('325', '晨光運動用品社', 'Tina', 'A', 'David', 'Luna', '', 4),
+   mk('200', '森御文創設計有限公司', 'Saber', 'B', 'Joan', 'Mio', '', 300, { wh: '大倉、加工', ocr_checkers2: 'Anne', note: '後回傳：加工新增照片，請再確認',
+     photo_ids: [fakePhoto(P + '200', '森御文創設計有限公司', 'Joan', 'Mio', 'Saber'), fakePhoto(P + '200', '森御文創設計有限公司', 'Joan', 'Mio', 'Saber', 'Anne')] }),
+   mk('-Sophia-瑋凱', '瑋凱', 'Sophia', 'B', 'Mio', 'Luna', '', 200, { wh: '大倉、加工', ocr_checkers2: 'Anne', status: '已處理' }),
+   mk('215', '和峰服飾有限公司', 'Rita', 'B', 'Joan', '', 'Mio、Anne', 60, { wh: '大倉、加工', ocr_checkers2: '' }),
+   mk('210', '捷耀企業社', 'Nina', 'A', 'Wendy', 'Allen', '', 30, { wh: '大倉' })].forEach(o => rows.set(o.order_no, o));
   const pf = fakePhoto('？', '（單號看不清楚）', '?', '?', '?');
   pend.set(pf, { file_id: pf, sender: '衣庫-Lily', received_at: new Date(Date.now() - 20 * 60000).toISOString(), resolved_to: null, wh: '總倉' });
 }
@@ -320,40 +329,41 @@ function visible() {
 }
 function staffChips(arr) { return arr.length ? arr.map(esc).join('、') : '<span class="ocr">未辨識</span>'; }
 function card(o) {
-  const ph = photosOf(o), pk = list(eff(o, 'pickers')), ck = list(eff(o, 'checkers'));
-  const manual = (o.pickers != null && o.pickers !== '') || (o.checkers != null && o.checkers !== '');
-  // 客服儲存過人員，就代表已經看過照片確認，不再顯示待確認提示
-  // 揀貨、覆核都已經有人了，就不再顯示待確認（多半是印章重複讀到或讀錯）
-  const un = manual || (pk.length && ck.length) ? [] : list(o.ocr_unsure).filter(n => !pk.includes(n) && !ck.includes(n));
+  const ph = photosOf(o), pk = list(eff(o, 'pickers')), ck = list(eff(o, 'checkers')), ck2 = list(eff(o, 'checkers2')), proc = isProc(o);
+  const manual = ['pickers', 'checkers', 'checkers2'].some(k => o[k] != null && o[k] !== '');
+  // 待確認人員：揀貨、覆核（加工單再加第二次覆核）全部填滿才收起來，點完一位剩下的還在
+    const full = proc ? pk.length && ck.length && ck2.length : pk.length && ck.length;
+  const un = full ? [] : list(o.ocr_unsure).filter(n => !pk.includes(n) && !ck.includes(n) && !ck2.includes(n));
   const isNew = !first && !seen.has(o.order_no + o.updated_at);
   const done = isDone(o);
   return `<article class="card${done ? ' done' : ''}${isNew ? ' new' : ''}" data-no="${o.order_no}">
   <div class="ch"><b>${esc(shortNo(o.order_no))}</b><time>${hm(o.first_at)}</time></div>
   <div class="cust">${esc(custOf(o)) || '<span class="ocr">客戶名稱未辨識</span>'}</div>
   ${o.wh ? `<span class="tag">${esc(o.wh)}</span>` : ''}<span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span>${String(o.order_no).includes('-') ? '<span class="tag">自製單</span>' : ''}<span class="tag ${done ? 'st' : 'wait'}">${done ? '已處理' : '待處理'}</span>${o.note ? `<span class="tag${/^(新增照片|後回傳|照片已被收回)/.test(String(o.note)) ? ' a' : ''}">${esc(o.note)}</span>` : ''}
-  <dl><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>覆核</dt><dd>${staffChips(ck)}</dd></dl>
-  ${manual ? `<div class="ocr">已由 ${esc(o.edited_by || '客服')} 確認（辨識結果：揀貨 ${esc(o.ocr_pickers || '—')}／覆核 ${esc(o.ocr_checkers || '—')}）</div>` : ''}
-  ${un.length ? `<div class="uns"><b>待確認人員</b>：看照片後點選他的角色${un.map(n => `<div class="row">${esc(n)}<button class="btn sm" data-as="pickers" data-n="${esc(n)}">是揀貨</button><button class="btn sm" data-as="checkers" data-n="${esc(n)}">是覆核</button></div>`).join('')}</div>` : ''}
+  ${proc ? `<dl class="proc"><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>第一次覆核</dt><dd>${staffChips(ck)}</dd><dt>第二次覆核</dt><dd>${ck2.length ? staffChips(ck2) : '<span class="ocr">未辨識</span>'}</dd></dl>`
+    : `<dl><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>覆核</dt><dd>${staffChips(ck)}</dd></dl>`}
+  ${manual ? `<div class="ocr">已由 ${esc(o.edited_by || '客服')} 確認（辨識結果：揀貨 ${esc(o.ocr_pickers || '—')}／覆核 ${esc(o.ocr_checkers || '—')}${proc ? '／第二次覆核 ' + esc(o.ocr_checkers2 || '—') : ''}）</div>` : ''}
+  ${un.length ? `<div class="uns"><b>待確認人員</b>：看照片後點選他的角色${un.map(n => `<div class="row">${esc(n)}<button class="btn sm" data-as="pickers" data-n="${esc(n)}">是揀貨</button><button class="btn sm" data-as="checkers" data-n="${esc(n)}">${proc ? '是第一次覆核' : '是覆核'}</button>${proc ? `<button class="btn sm" data-as="checkers2" data-n="${esc(n)}">是第二次覆核</button>` : ''}</div>`).join('')}</div>` : ''}
   <div class="thumbs">${ph.map((id, i) => `<button class="th" data-ph="${i}" aria-label="看第 ${i + 1} 張照片"><img loading="lazy" src="${esc(photoUrl(id, 300))}" alt=""${rotCss(id)}><i>${i + 1}/${ph.length}</i></button>`).join('') || '<span class="ocr">沒有照片</span>'}</div>
   <div class="ed">
     <label class="full">客戶名稱<input data-f="customer_fixed" value="${esc(custOf(o))}" placeholder="辨識錯誤可直接修改"></label>
     <label>揀貨<input list="staffL" data-f="pickers" value="${esc(pk.join('、'))}" placeholder="多人用、分隔"></label>
-    <label>覆核<input list="staffL" data-f="checkers" value="${esc(ck.join('、'))}" placeholder="多人用、分隔"></label>
+    <label>${proc ? '第一次覆核' : '覆核'}<input list="staffL" data-f="checkers" value="${esc(ck.join('、'))}" placeholder="多人用、分隔"></label>
+    ${proc ? `<label>第二次覆核<input list="staffL" data-f="checkers2" value="${esc(ck2.join('、'))}" placeholder="加工完成後的覆核"></label>` : ''}
   </div>
   <div class="act"><button class="btn pri sm" data-save="1">存檔</button>
   <button class="btn sm" data-done="1">${done ? '改回待處理' : '已處理'}</button>${isAdmin ? `<button class="btn sm" data-adm="1">${ADM.has(o.order_no) ? '收起管理' : '管理'}</button>` : ''}<span class="saved" aria-live="polite"></span></div>
   ${isAdmin && ADM.has(o.order_no) ? adminPanel(o, ph) : ''}</article>`;
 }
 function adminPanel(o, ph) {
-  // 倉別選項：單倉、兩倉都有；目前的值不在選項裡也要列出來，避免按儲存時被改掉
-  const whs = ['', ...WAREHOUSES, WAREHOUSES.join('、')];
-  if (o.wh && !whs.includes(o.wh)) whs.push(o.wh);
+  // 倉別勾選：固定的倉別，加上這張單目前有、但不在清單裡的倉別（避免按儲存時被拿掉）
+  const whs = [...WAREHOUSES]; list(o.wh).forEach(w => { if (!whs.includes(w)) whs.push(w); });
   const rn = RENAME.get(o.order_no);
   return `<div class="adm"><h3>管理者：修改單號、製單、倉別，或刪除這筆訂單</h3>
   <div class="ed"><label class="full">單號<input data-a2="no" value="${esc(rn ? rn.to : (isManualNo(o.order_no) ? '' : o.order_no))}" placeholder="${isManualNo(o.order_no) ? '自製單目前沒有單號，輸入後就會改用這個單號' : '輸入新的單號'}"></label></div>
   <div class="act">${rn && rn.merge ? `<span style="color:#d93025;font-size:14px">單號 ${esc(rn.to)} 已經存在（${esc(rn.cust)}），要把這張單合併過去嗎？</span><button class="btn sm danger" data-rn2="1">確定合併</button><button class="btn sm" data-rnno="1">取消</button>` : `<button class="btn sm pri" data-rn="1">更改單號</button>`}</div>
   <div class="ed"><label>製單<select data-a="maker"><option value="">（未指定）</option>${MAKERS.map(n => `<option${o.maker === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
-  <label>倉別<select data-a="wh">${whs.map(w => `<option value="${w}"${(o.wh || '') === w ? ' selected' : ''}>${w || '（未指定）'}</option>`).join('')}</select></label></div>
+  <fieldset class="whbox"><legend>倉別（可複選）</legend>${whs.map(w => `<label><input type="checkbox" data-aw="${esc(w)}"${list(o.wh).includes(w) ? ' checked' : ''}> ${esc(w)}</label>`).join('')}</fieldset></div>
   <div class="act"><button class="btn sm pri" data-asave="1">儲存基本資料</button></div>
   <div class="phs">${ph.map((id, i) => `<div><button class="th" data-ph="${i}" aria-label="看第 ${i + 1} 張"><img loading="lazy" src="${esc(photoUrl(id, 300))}" alt=""${rotCss(id)}></button><button class="btn sm" data-unph="${i}">移回無法辨識區</button></div>`).join('')}</div>
   <div class="act">${DELASK.has(o.order_no) ? `<span style="color:#d93025;font-size:14px">確定刪除？照片會移回無法辨識區重新歸類。</span><button class="btn sm danger" data-adel2="1">確定刪除</button><button class="btn sm" data-adelno="1">取消</button>` : `<button class="btn sm danger" data-adel="1">刪除這筆訂單</button>`}</div>
@@ -379,7 +389,7 @@ async function renameOrder(o, to, confirmMerge) {
   if (t) {
     row = { photo_ids: uni(t.photo_ids, o.photo_ids), extra_photo_ids: uni(t.extra_photo_ids, o.extra_photo_ids),
       wh: uni(list(t.wh), list(o.wh)).join('、') || null, updated_at: now, edited_by: by };
-    ['customer', 'customer_fixed', 'maker', 'grp', 'pickers', 'checkers', 'ocr_pickers', 'ocr_checkers', 'sender'].forEach(k => { if (!t[k] && o[k]) row[k] = o[k]; });
+    ['customer', 'customer_fixed', 'maker', 'grp', 'pickers', 'checkers', 'checkers2', 'ocr_pickers', 'ocr_checkers', 'ocr_checkers2', 'sender'].forEach(k => { if (!t[k] && o[k]) row[k] = o[k]; });
   } else {
     row = { ...o, order_no: to, updated_at: now, edited_by: by, note: o.note || '管理者更改單號（原 ' + from + '）' };
   }
@@ -413,6 +423,7 @@ async function adminAct(c, o, b) {
   if (b.dataset.rnno) { RENAME.delete(o.order_no); render(); return; }
   if (b.dataset.asave) {
     const patch = {}; c.querySelectorAll('[data-a]').forEach(i => { patch[i.dataset.a] = i.value.trim() || null; });
+    patch.wh = [...c.querySelectorAll('[data-aw]:checked')].map(i => i.dataset.aw).join('、') || null;
     patch.grp = groupOf(patch.maker) || null;
     ADM.delete(o.order_no); DELASK.delete(o.order_no);   // 儲存後自動收合管理區
     if (await save(o.order_no, patch)) { const s2 = document.querySelector(`[data-no="${o.order_no}"] .saved`); if (s2) s2.textContent = '已存檔'; }
@@ -500,7 +511,7 @@ function lbInfo() {
   if (!NAV) { box.innerHTML = ''; done.hidden = true; return; }
   const o = rows.get(NAV.no), list = navList(), k = list.indexOf(NAV.no);
   if (!o) { box.innerHTML = ''; done.hidden = true; return; }
-  box.innerHTML = `<b>${esc(shortNo(o.order_no))}</b>${esc(custOf(o) || '客戶未辨識')}｜${esc(o.maker || '?')} 製單｜揀 ${esc(eff(o, 'pickers') || '—')}・覆 ${esc(eff(o, 'checkers') || '—')}` +
+  box.innerHTML = `<b>${esc(shortNo(o.order_no))}</b>${esc(custOf(o) || '客戶未辨識')}｜${esc(o.maker || '?')} 製單｜揀 ${esc(eff(o, 'pickers') || '—')}・${isProc(o) ? '第一次覆核' : '覆'} ${esc(eff(o, 'checkers') || '—')}${isProc(o) ? '・第二次覆核 ' + esc(eff(o, 'checkers2') || '—') : ''}` +
     `<span class="st${isDone(o) ? '' : ' wait'}">${isDone(o) ? '已處理' : '待處理'}</span><br><span style="opacity:.75">第 ${k + 1}／${list.length} 張單・照片 ${gi + 1}／${gal.length}${gal.length > 1 && gi === gal.length - 1 ? '（最後一張）' : ''}${gal.length > 1 && NAV.seen.size < gal.length ? `・還有 ${gal.length - NAV.seen.size} 張沒看` : ''}</span>`;
   done.hidden = false;
   done.textContent = isDone(o) ? '下一張單（Enter）' : '已處理（Enter）';
@@ -648,14 +659,15 @@ function bind() {
     if (b.dataset.ph) { openOrder(o.order_no, +b.dataset.ph); return; }
     if (b.dataset.as) {
       const k = b.dataset.as, n = b.dataset.n;
-      const pk = list(eff(o, 'pickers')), ck = list(eff(o, 'checkers'));
-      (k === 'pickers' ? pk : ck).push(n);
-      await save(o.order_no, { pickers: pk.join('、'), checkers: ck.join('、') }); return;
+      const v = { pickers: list(eff(o, 'pickers')), checkers: list(eff(o, 'checkers')) };
+      if (isProc(o)) v.checkers2 = list(eff(o, 'checkers2'));
+      v[k].push(n);
+      await save(o.order_no, Object.fromEntries(Object.entries(v).map(([x, y]) => [x, y.join('、')]))); return;
     }
     if (b.dataset.save) {
-      const patch = {}; c.querySelectorAll('[data-f]').forEach(i => { patch[i.dataset.f] = i.dataset.f === 'pickers' || i.dataset.f === 'checkers' ? list(i.value).join('、') : i.value.trim(); });
+      const patch = {}; c.querySelectorAll('[data-f]').forEach(i => { patch[i.dataset.f] = ['pickers', 'checkers', 'checkers2'].includes(i.dataset.f) ? list(i.value).join('、') : i.value.trim(); });
       if ('customer_fixed' in patch) patch.customer_fixed = patch.customer_fixed && patch.customer_fixed !== (o.customer || '') ? patch.customer_fixed : null;
-      const bad = [...list(patch.pickers), ...list(patch.checkers)].filter(n => !STAFF.includes(n));
+      const bad = [...list(patch.pickers), ...list(patch.checkers), ...list(patch.checkers2)].filter(n => !STAFF.includes(n));
       if (bad.length) { c.querySelector('.saved').textContent = '名單裡沒有：' + bad.join('、'); return; }
       if (await save(o.order_no, patch)) { const s = document.querySelector(`[data-no="${o.order_no}"] .saved`); if (s) s.textContent = '已存檔'; }
       return;
