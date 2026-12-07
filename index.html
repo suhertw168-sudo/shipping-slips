@@ -37,6 +37,10 @@ input,select{border:1px solid var(--line);border-radius:10px;background:var(--ca
 .btn:focus-visible,.chip:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 main{padding:16px max(4vw,14px) 60px}
 .info{color:var(--mute);font-size:14px;margin:0 0 12px}
+.info.now{color:var(--ink,#111);font-size:15px;background:#f1f6ee;border-left:4px solid var(--g);border-radius:6px;padding:8px 12px}
+.info.now b{color:var(--g)}
+.fsel{appearance:none;-webkit-appearance:none;border:1px solid var(--line);background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23555' stroke-width='1.8'/%3E%3C/svg%3E") no-repeat right 12px center;border-radius:999px;padding:6px 34px 6px 14px;min-height:40px;font-size:15px;font-weight:600;cursor:pointer;color:inherit}
+.fsel.alt{background-color:#fff4d6;border-color:#e0a100;color:#7a5200}
 .grid[hidden]{display:none}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:14px;align-items:start}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
@@ -286,13 +290,14 @@ async function resolvePhoto(fid) {
 }
 
 /* ---------- 畫面 ---------- */
+const grpName = g => g === 'A' || g === 'B' ? g + ' 組' : g === '獨立' ? 'Apple' : g === '全部' ? '全部組' : g;
 function shell() {
   $('app').innerHTML = `${DEMO ? '<div class="demo">展示模式：目前是假資料，填入 Supabase 設定後就會顯示真的訂單。修改只存在這個畫面，重新整理就會還原。</div>' : ''}
   <header><h1 style="display:flex;align-items:center;gap:10px"><img src="data:image/png;base64,${ICON}" alt="" width="34" height="34" style="background:#fff;border-radius:8px;padding:3px">出貨底單查詢</h1><span class="live${DEMO ? '' : ' off'}" id="live"><i></i><span>${DEMO ? '展示模式' : '連線中…'}</span></span>
   <label style="font-size:14px;display:flex;gap:6px;align-items:center">我是 <select id="me"><option value="">（請選擇）</option>${Object.entries(CS_GROUPS).map(([g, ns]) => `<optgroup label="${g === '獨立' ? '其他' : g + ' 組'}">${ns.map(n => `<option${F.me === n ? ' selected' : ''}>${n}</option>`).join('')}</optgroup>`).join('')}</select></label>
   ${isAdmin ? '<span class="admtag">管理者</span>' : ''}${DEMO ? '' : '<button class="btn sm" id="out">登出</button>'}</header>
-  <div class="bar"><div class="seg" id="wh">${['全部', ...WAREHOUSES].map(w => `<button class="chip${F.wh === w ? ' on' : ''}" data-w="${w}">${w === '全部' ? '全部倉' : w}</button>`).join('')}</div>
-  <div class="seg" id="grp">${['我的單', '全部', 'A', 'B', '獨立'].map(g => `<button class="chip${F.grp === g ? ' on' : ''}" data-g="${g}">${g === 'A' || g === 'B' ? g + ' 組' : g === '獨立' ? 'Apple' : g === '全部' ? '全部組' : g}</button>`).join('')}</div>
+  <div class="bar"><select class="fsel${F.grp !== '我的單' ? ' alt' : ''}" id="grpSel" aria-label="組別">${['我的單', '全部', 'A', 'B', '獨立'].map(g => `<option value="${g}"${F.grp === g ? ' selected' : ''}>組別：${grpName(g)}</option>`).join('')}</select>
+  <select class="fsel${F.wh !== '全部' ? ' alt' : ''}" id="whSel" aria-label="倉別">${['全部', ...WAREHOUSES].map(w => `<option value="${w}"${F.wh === w ? ' selected' : ''}>倉別：${w === '全部' ? '全部倉' : w}</option>`).join('')}</select>
   <div class="seg" id="st">${['待處理', '已處理', '全部'].map(s => `<button class="chip${F.st === s ? ' on' : ''}" data-s="${s}">${s === '全部' ? '全部狀態' : s}</button>`).join('')}<button class="chip red${F.st === '無法辨識' ? ' on' : ''}" data-s="無法辨識" id="pendChip">無法辨識區</button></div>
   <button class="chip" id="sortBtn" title="切換排序">${F.sort === 'old' ? '排序：舊 → 新' : '排序：新 → 舊'}</button>
   <input type="date" id="date" value="${F.date}" aria-label="日期">
@@ -441,7 +446,11 @@ function render() {
     <div class="nb"${st.sel === '__new' ? '' : ' hidden'}><input type="date" class="pd" value="${st.date}" aria-label="日期"><input class="nc" placeholder="客戶名稱（照單上第二行）" value="${esc(st.cust)}"><select class="nm" aria-label="製單"><option value="">製單人員</option>${MAKERS.map(n => `<option${st.maker === n ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="err"></div></div></div>`; }).join('')}</section>`;
   const v = showPend ? [] : visible();
-  $('info').textContent = showPend ? `${F.wh === '全部' ? '全部倉' : F.wh}・無法辨識區：${p.length} 張` : F.q.trim() ? `搜尋「${F.q.trim()}」（${F.allDates ? '所有日期' : F.date}）：${v.length} 筆` : `${F.date}　${F.wh === '全部' ? '' : F.wh + '・'}${F.grp === '我的單' ? (F.me ? F.me + ' 的單' : '請先在右上角選「我是」') : F.grp === '全部' ? '全部' : F.grp === '獨立' ? 'Apple 的單' : F.grp + ' 組'}・${F.st}：${v.length} 筆`;
+  const who = F.grp === '我的單' ? (F.me ? F.me + ' 的單' : '我的單（請先在右上角選「我是」）') : grpName(F.grp);
+  const whT = F.wh === '全部' ? '全部倉' : F.wh, dayT = F.q.trim() ? (F.allDates ? '所有日期' : F.date) : F.date;
+  const parts = showPend ? [whT, '無法辨識區'] : [who, whT, F.st === '全部' ? '全部狀態' : F.st, dayT].concat(F.q.trim() ? [`搜尋「${F.q.trim()}」`] : []);
+  $('info').className = 'info now';
+  $('info').innerHTML = `目前顯示：${parts.map(x => `<b>${esc(x)}</b>`).join('・')}，共 ${showPend ? p.length + ' 張' : v.length + ' 筆'}`;
   const keep = document.activeElement && document.activeElement.closest('.card') ? null : 1;
   $('grid').innerHTML = v.length ? v.map(card).join('') : `<div class="empty">${F.grp === '我的單' && !F.me ? '請先在右上角選擇「我是」' : '沒有符合的單'}</div>`;
   v.forEach(o => seen.add(o.order_no + o.updated_at)); first = false;
@@ -662,6 +671,8 @@ function bind() {
       if (t.classList.contains('nm')) st.maker = t.value;
       return;
     }
+    if (t.id === 'grpSel') { F.grp = t.value; store.set('grp', F.grp); t.classList.toggle('alt', F.grp !== '我的單'); render(); return; }
+    if (t.id === 'whSel') { F.wh = t.value; store.set('wh', F.wh); t.classList.toggle('alt', F.wh !== '全部'); render(); return; }
     if (t.id === 'me') { F.me = t.value; store.set('me', F.me); render(); }
     if (t.id === 'date') { F.date = t.value || ymd(new Date()); loadAll(); }
     if (t.id === 'alld') { F.allDates = t.checked; DEMO ? render() : loadAll(); }
