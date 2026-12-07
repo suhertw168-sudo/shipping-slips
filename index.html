@@ -115,7 +115,7 @@ dt{color:var(--mute)}dd{margin:0}
 <div id="app"></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="shpA"><feConvolveMatrix order="3" kernelMatrix="0 -0.5 0 -0.5 3 -0.5 0 -0.5 0" preserveAlpha="true"/></filter><filter id="shpB"><feConvolveMatrix order="3" kernelMatrix="0 -1 0 -1 5 -1 0 -1 0" preserveAlpha="true"/></filter></svg>
 <div class="toast" id="toast" role="status"></div>
-<div class="lb" id="lb"><div class="ctl"><div class="lbinfo" id="lbinfo"></div><button class="btn" id="zo" aria-label="縮小">－</button><span class="zv" id="zv">100%</span><button class="btn" id="zi" aria-label="放大">＋</button><button class="btn" id="zr">重設</button><button class="btn" id="enh">對比：原圖</button><button class="btn" id="lbl" aria-label="向左轉">↺ 左轉</button><button class="btn" id="lbr" aria-label="向右轉">↻ 右轉</button><button class="btn" id="lbp">上一張照片</button><button class="btn" id="lbn">下一張照片</button><button class="btn pri" id="lbdone" hidden>已處理（Enter）</button><a class="btn" id="lbd" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">在雲端硬碟開啟</a><button class="btn" id="lbx">關閉</button></div><div class="stage" id="stg"><img id="lbi" alt="揀貨單照片" draggable="false"><canvas id="lbc" hidden></canvas></div></div>
+<div class="lb" id="lb"><div class="ctl"><div class="lbinfo" id="lbinfo"></div><button class="btn" id="lbdl" title="把這張照片存到電腦的下載資料夾">⤓ 下載</button><button class="btn" id="zo" aria-label="縮小">－</button><span class="zv" id="zv">100%</span><button class="btn" id="zi" aria-label="放大">＋</button><button class="btn" id="zr">重設</button><button class="btn" id="enh">對比：原圖</button><button class="btn" id="lbl" aria-label="向左轉">↺ 左轉</button><button class="btn" id="lbr" aria-label="向右轉">↻ 右轉</button><button class="btn" id="lbp">上一張照片</button><button class="btn" id="lbn">下一張照片</button><button class="btn pri" id="lbdone" hidden>已處理（Enter）</button><a class="btn" id="lbd" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">在雲端硬碟開啟</a><button class="btn" id="lbx">關閉</button></div><div class="stage" id="stg"><img id="lbi" alt="揀貨單照片" draggable="false"><canvas id="lbc" hidden></canvas></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
 {
@@ -323,7 +323,7 @@ function card(o) {
   const isNew = !first && !seen.has(o.order_no + o.updated_at);
   const done = isDone(o);
   return `<article class="card${done ? ' done' : ''}${isNew ? ' new' : ''}" data-no="${o.order_no}">
-  <div class="ch"><b>${esc(String(o.order_no).split('-')[0])}</b><time>${hm(o.first_at)}</time></div>
+  <div class="ch"><b>${esc(shortNo(o.order_no))}</b><time>${hm(o.first_at)}</time></div>
   <div class="cust">${esc(custOf(o)) || '<span class="ocr">客戶名稱未辨識</span>'}</div>
   ${o.wh ? `<span class="tag">${esc(o.wh)}</span>` : ''}<span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span>${String(o.order_no).includes('-') ? '<span class="tag">自製單</span>' : ''}<span class="tag ${done ? 'st' : 'wait'}">${done ? '已處理' : '待處理'}</span>${o.note ? `<span class="tag${/^(新增照片|後回傳|照片已被收回)/.test(String(o.note)) ? ' a' : ''}">${esc(o.note)}</span>` : ''}
   <dl><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>覆核</dt><dd>${staffChips(ck)}</dd></dl>
@@ -345,7 +345,7 @@ function adminPanel(o, ph) {
   if (o.wh && !whs.includes(o.wh)) whs.push(o.wh);
   const rn = RENAME.get(o.order_no);
   return `<div class="adm"><h3>管理者：修改單號、製單、倉別，或刪除這筆訂單</h3>
-  <div class="ed"><label class="full">單號<input data-a2="no" value="${esc(rn ? rn.to : o.order_no)}" inputmode="numeric"></label></div>
+  <div class="ed"><label class="full">單號<input data-a2="no" value="${esc(rn ? rn.to : (isManualNo(o.order_no) ? '' : o.order_no))}" placeholder="${isManualNo(o.order_no) ? '自製單目前沒有單號，輸入後就會改用這個單號' : '輸入新的單號'}"></label></div>
   <div class="act">${rn && rn.merge ? `<span style="color:#d93025;font-size:14px">單號 ${esc(rn.to)} 已經存在（${esc(rn.cust)}），要把這張單合併過去嗎？</span><button class="btn sm danger" data-rn2="1">確定合併</button><button class="btn sm" data-rnno="1">取消</button>` : `<button class="btn sm pri" data-rn="1">更改單號</button>`}</div>
   <div class="ed"><label>製單<select data-a="maker"><option value="">（未指定）</option>${MAKERS.map(n => `<option${o.maker === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
   <label>倉別<select data-a="wh">${whs.map(w => `<option value="${w}"${(o.wh || '') === w ? ' selected' : ''}>${w || '（未指定）'}</option>`).join('')}</select></label></div>
@@ -358,10 +358,12 @@ function adminPanel(o, ph) {
  * 新單號不存在：整筆資料搬到新單號；新單號已存在：確認後合併過去（照片、倉別合併，空白欄位補上）
  * 同時記到 order_alias，Apps Script 之後收到舊單號的照片也會自動歸到新單號 */
 const RENAME = new Map();
-function validNo(n) { return /^20\d{9}$/.test(n) || /^20\d{6}-.+-.+$/.test(n); }
+// 自製單的單號是「日期-製單-客戶」組成的，畫面上只顯示日期；管理者改過的單號照原樣顯示
+const isManualNo = n => /^20\d{6}-.+-.+$/.test(String(n || ''));
+const shortNo = n => isManualNo(n) ? String(n).split('-')[0] : String(n || '');
 async function renameOrder(o, to, confirmMerge) {
   const from = o.order_no;
-  if (!validNo(to)) return '單號格式不對：請輸入 11 碼（例如 20261204100），自製單是「日期-製單-客戶」';
+  if (!to) return '請輸入新的單號';
   if (to === from) return '單號沒有改變';
   let t = rows.get(to);
   if (!t && !DEMO) { const r = await db.from('orders').select('*').eq('order_no', to).maybeSingle(); if (r.error) return r.error.message; t = r.data; }
@@ -390,7 +392,7 @@ async function renameOrder(o, to, confirmMerge) {
     rows.delete(from); rows.set(to, { ...(t || {}), ...row });
   }
   RENAME.delete(from); ADM.delete(from); ADM.delete(to); dayCache.clear(); render();
-  toast(`單號已改為 ${to.split('-')[0]}${t ? '（已合併）' : ''}`);
+  toast(`單號已改為 ${shortNo(to)}${t ? '（已合併）' : ''}`);
   return '';
 }
 async function backToPending(o, ids) {
@@ -479,7 +481,7 @@ async function lbDone() {
   if (unseen >= 0) { gi = unseen; showLB(); toast(`還有照片沒看（第 ${unseen + 1} 張），看完再按 Enter`); return; }
   const ok = await save(o.order_no, { status: '已處理', ...(/^(新增照片|後回傳|照片已被收回)/.test(String(o.note || '')) ? { note: null } : {}) });
   if (!ok) return;
-  toast(`${o.order_no.split('-')[0]} ${custOf(o)} 已處理`);
+  toast(`${shortNo(o.order_no)} ${custOf(o)} 已處理`);
   if (nextNo && openOrder(nextNo, 0)) return;
   $('lb').classList.remove('on'); NAV = null;
   toast('這個篩選條件的單都處理完了');
@@ -489,7 +491,7 @@ function lbInfo() {
   if (!NAV) { box.innerHTML = ''; done.hidden = true; return; }
   const o = rows.get(NAV.no), list = navList(), k = list.indexOf(NAV.no);
   if (!o) { box.innerHTML = ''; done.hidden = true; return; }
-  box.innerHTML = `<b>${esc(String(o.order_no).split('-')[0])}</b>${esc(custOf(o) || '客戶未辨識')}｜${esc(o.maker || '?')} 製單｜揀 ${esc(eff(o, 'pickers') || '—')}・覆 ${esc(eff(o, 'checkers') || '—')}` +
+  box.innerHTML = `<b>${esc(shortNo(o.order_no))}</b>${esc(custOf(o) || '客戶未辨識')}｜${esc(o.maker || '?')} 製單｜揀 ${esc(eff(o, 'pickers') || '—')}・覆 ${esc(eff(o, 'checkers') || '—')}` +
     `<span class="st${isDone(o) ? '' : ' wait'}">${isDone(o) ? '已處理' : '待處理'}</span><br><span style="opacity:.75">第 ${k + 1}／${list.length} 張單・照片 ${gi + 1}／${gal.length}${gal.length > 1 && gi === gal.length - 1 ? '（最後一張）' : ''}${gal.length > 1 && NAV.seen.size < gal.length ? `・還有 ${gal.length - NAV.seen.size} 張沒看` : ''}</span>`;
   done.hidden = false;
   done.textContent = isDone(o) ? '下一張單（Enter）' : '已處理（Enter）';
@@ -541,6 +543,39 @@ function applyEnh() {
   $('lbi').style.filter = $('lbc').style.filter = ENH[enh][1];
   $('enh').textContent = '對比：' + ENH[enh][0];
   $('enh').classList.toggle('pri', enh > 0);
+}
+/* ---------- 下載照片（有旋轉就存旋轉後的方向） ---------- */
+function saveBlob(href, name) {
+  const a = document.createElement('a');
+  a.href = href; a.download = name || ''; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+async function downloadPhoto() {
+  const k = gal[gi]; if (!k) return;
+  const r = rotOf(k), btn = $('lbdl');
+  const base = (NAV ? shortNo(NAV.no).replace(/[\\/:*?"<>|]/g, '_') : '照片') + (gal.length > 1 ? `_${gi + 1}` : '');
+  const original = () => saveBlob(DEMO ? k : 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(k), DEMO ? base : '');
+  if (!r) { original(); toast('下載中，照片會存到電腦的「下載」資料夾'); return; }
+  btn.disabled = true; btn.textContent = '處理中…';
+  try {
+    const src = DEMO ? k : 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(k) + '=w4000';
+    const res = await fetch(src, { mode: 'cors', cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const bmp = await createImageBitmap(await res.blob());
+    const side = r === 90 || r === 270, cv = document.createElement('canvas');
+    cv.width = side ? bmp.height : bmp.width; cv.height = side ? bmp.width : bmp.height;
+    const c = cv.getContext('2d');
+    c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height);
+    c.translate(cv.width / 2, cv.height / 2); c.rotate(r * Math.PI / 180); c.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
+    const blob = await new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error('轉檔失敗')), 'image/jpeg', 0.92));
+    const url = URL.createObjectURL(blob);
+    saveBlob(url, base + '.jpg');
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast('已下載旋轉後的照片，存在電腦的「下載」資料夾');
+  } catch (e) {
+    original();
+    toast('旋轉後的照片無法產生，已改下載原始方向的照片');
+  } finally { btn.disabled = false; btn.textContent = '⤓ 下載'; }
 }
 function drawRot() {
   const img = $('lbi'), cv = $('lbc'), r = rotOf(gal[gi]);
@@ -662,6 +697,7 @@ function bind() {
   window.addEventListener('resize', () => { if (lb.classList.contains('on')) applyZoom(); });
   $('lbl').addEventListener('click', () => rotate(-90));
   $('lbr').addEventListener('click', () => rotate(90));
+  $('lbdl').addEventListener('click', downloadPhoto);
   $('lbx').addEventListener('click', () => { $('lb').classList.remove('on'); NAV = null; });
   $('lbp').addEventListener('click', () => step(-1));
   $('lbn').addEventListener('click', () => step(1));
