@@ -149,8 +149,8 @@ const md = t => { const d = new Date(t); return (d.getMonth() + 1) + '/' + d.get
 // 補傳：最後一張照片跟第一張不是同一天（加工單、隔天補傳）
 const lateDay = o => o.last_photo_at && ymd(new Date(o.last_photo_at)) !== ymd(new Date(o.first_at));
 // 選的那一天：那天建單，或那天收到新照片
-// 預留中：倉別有預留單，而且還沒收到隔天以後的回傳照片
-const inReserve = o => list(o.wh).includes(RESERVE) && !lateDay(o);
+// 預留單的底單日期：單號前 8 碼（ERP 訂單編號、Word 標題日期都會在這裡），例如 20261208009-預留 → 12/8
+const slipDate = o => { const m = String(o.order_no).match(/^20\d{2}(\d{2})(\d{2})/); return m ? Number(m[1]) + '/' + Number(m[2]) : ''; };
 const onDay = o => ymd(new Date(o.first_at)) === F.date || (!!o.last_photo_at && ymd(new Date(o.last_photo_at)) === F.date);
 // 排序用的時間：補傳照片那天看，用補傳時間；其他用建單時間
 const sortTime = o => new Date(lateDay(o) && ymd(new Date(o.last_photo_at)) === F.date ? o.last_photo_at : o.first_at);
@@ -359,7 +359,7 @@ function card(o) {
   return `<article class="card${done ? ' done' : ''}${isNew ? ' new' : ''}" data-no="${o.order_no}">
   <div class="ch"><b>${esc(shortNo(o.order_no))}</b><time>${lateDay(o) ? `${md(o.first_at)} ${list(o.wh).includes(RESERVE) ? '預留' : '建單'}・<span class="late">${md(o.last_photo_at)} ${hm(o.last_photo_at)} ${esc(o.last_photo_wh || '')}回傳</span>` : hm(o.first_at)}</time></div>
   <div class="cust">${esc(custOf(o)) || '<span class="ocr">客戶名稱未辨識</span>'}</div>
-  ${o.wh ? `<span class="tag">${esc(o.wh)}</span>` : ''}${inReserve(o) ? `<span class="tag rsv">預留中・${md(o.first_at)} 起</span>` : ''}<span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span>${String(o.order_no).includes('-') ? '<span class="tag">自製單</span>' : ''}<span class="tag ${done ? 'st' : 'wait'}">${done ? '已處理' : '待處理'}</span>${o.note ? `<span class="tag${/^(新增照片|後回傳|照片已被收回|預留單回傳)/.test(String(o.note)) ? ' a' : ''}">${esc(o.note)}</span>` : ''}
+  ${o.wh ? `<span class="tag">${esc(o.wh)}</span>` : ''}${list(o.wh).includes(RESERVE) && slipDate(o) ? `<span class="tag rsv">${slipDate(o)} 預留</span>` : ''}<span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span>${String(o.order_no).includes('-') ? '<span class="tag">自製單</span>' : ''}<span class="tag ${done ? 'st' : 'wait'}">${done ? '已處理' : '待處理'}</span>${o.note ? `<span class="tag${/^(新增照片|後回傳|照片已被收回|預留單回傳)/.test(String(o.note)) ? ' a' : ''}">${esc(o.note)}</span>` : ''}
   ${proc ? `<dl class="proc"><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>第一次覆核</dt><dd>${staffChips(ck)}</dd><dt>第二次覆核</dt><dd>${ck2.length ? staffChips(ck2) : '<span class="ocr">未辨識</span>'}</dd></dl>`
     : `<dl><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>覆核</dt><dd>${staffChips(ck)}</dd></dl>`}
   ${manual ? `<div class="ocr">已由 ${esc(o.edited_by || '客服')} 確認（辨識結果：揀貨 ${esc(o.ocr_pickers || '—')}／覆核 ${esc(o.ocr_checkers || '—')}${proc ? '／第二次覆核 ' + esc(o.ocr_checkers2 || '—') : ''}）</div>` : ''}
