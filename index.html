@@ -49,7 +49,7 @@ main{padding:16px max(4vw,14px) 60px}
 @keyframes flash{0%{box-shadow:0 0 0 4px var(--acc)}100%{box-shadow:0 0 0 0 transparent}}
 @media(prefers-reduced-motion:reduce){.card.new{animation:none}}
 .ch{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
-.ch b{font:600 19px Inter,monospace;letter-spacing:.02em}.ch time{font-size:13px;color:var(--mute);white-space:nowrap}
+.ch b{font:600 19px Inter,monospace;letter-spacing:.02em}.ch .late{color:#b45309;font-weight:600}.ch time{font-size:13px;color:var(--mute);white-space:nowrap}
 .cust{font-weight:600;margin:2px 0 6px}
 .tag{display:inline-block;font-size:12px;border-radius:6px;padding:1px 8px;background:var(--soft);margin:0 4px 4px 0;white-space:nowrap}
 .tag.a{background:#d93025;color:#fff}
@@ -143,6 +143,13 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const hm = t => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const md = t => { const d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate(); };
+// 補傳：最後一張照片跟第一張不是同一天（加工單、隔天補傳）
+const lateDay = o => o.last_photo_at && ymd(new Date(o.last_photo_at)) !== ymd(new Date(o.first_at));
+// 選的那一天：那天建單，或那天收到新照片
+const onDay = o => ymd(new Date(o.first_at)) === F.date || (!!o.last_photo_at && ymd(new Date(o.last_photo_at)) === F.date);
+// 排序用的時間：補傳照片那天看，用補傳時間；其他用建單時間
+const sortTime = o => new Date(lateDay(o) && ymd(new Date(o.last_photo_at)) === F.date ? o.last_photo_at : o.first_at);
 const list = s => String(s || '').split(/[、,，]/).map(x => x.trim()).filter(Boolean);
 const store = { get(k, d) { try { const v = localStorage.getItem('ship-' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('ship-' + k, JSON.stringify(v)); } catch (e) {} } };
@@ -184,6 +191,7 @@ function demoData() {
    mk('322', '爽動有限公司', 'Nina', 'A', '', '', 'Jack、Grace', 12),
    mk('325', '晨光運動用品社', 'Tina', 'A', 'David', 'Luna', '', 4),
    mk('200', '森御文創設計有限公司', 'Saber', 'B', 'Joan', 'Mio', '', 300, { wh: '大倉、加工', ocr_checkers2: 'Anne', note: '後回傳：加工新增照片，請再確認',
+     first_at: new Date(Date.now() - 26 * 3600000).toISOString(), last_photo_at: new Date(Date.now() - 20 * 60000).toISOString(), last_photo_wh: '加工',
      photo_ids: [fakePhoto(P + '200', '森御文創設計有限公司', 'Joan', 'Mio', 'Saber'), fakePhoto(P + '200', '森御文創設計有限公司', 'Joan', 'Mio', 'Saber', 'Anne')] }),
    mk('-Sophia-瑋凱', '瑋凱', 'Sophia', 'B', 'Mio', 'Luna', '', 200, { wh: '大倉、加工', ocr_checkers2: 'Anne', status: '已處理' }),
    mk('215', '和峰服飾有限公司', 'Rita', 'B', 'Joan', '', 'Mio、Anne', 60, { wh: '大倉、加工', ocr_checkers2: '' }),
@@ -196,10 +204,14 @@ function demoData() {
 async function loadAll() {
   if (DEMO) { render(); return; }
   let q = db.from('orders').select('*').order('first_at', { ascending: false }).limit(300);
-  const s = F.q.trim();
-  if (s) { const k = s.replace(/[%,()]/g, ''); q = q.or(`order_no.ilike.%${k}%,customer.ilike.%${k}%,customer_fixed.ilike.%${k}%`); }
-  // 沒勾「所有日期」時，只找左邊選的那一天
-  if (!s || !F.allDates) { const a = new Date(F.date + 'T00:00:00'), b = new Date(a.getTime() + 86400000); q = q.gte('first_at', a.toISOString()).lt('first_at', b.toISOString()); }
+  const s = F.q.trim(), k = s.replace(/[%,()]/g, '');
+  const find = `order_no.ilike.%${k}%,customer.ilike.%${k}%,customer_fixed.ilike.%${k}%`;
+  // 沒勾「所有日期」時，只找左邊選的那一天：那天建單的，加上那天有收到新照片的（加工單、隔天補傳）
+  const A = new Date(F.date + 'T00:00:00').toISOString(), B = new Date(new Date(F.date + 'T00:00:00').getTime() + 86400000).toISOString();
+  const day = `and(first_at.gte.${A},first_at.lt.${B}),and(last_photo_at.gte.${A},last_photo_at.lt.${B})`;
+  if (s && F.allDates) q = q.or(find);
+  else if (s) q = q.or(`and(or(${find}),or(${day}))`);
+  else q = q.or(day);
   const [o, u] = await Promise.all([q, db.from('unmatched').select('*').is('resolved_to', null).order('received_at', { ascending: false }).limit(50)]);
   if (o.error || u.error) { showErr((o.error || u.error).message); return; }
   rows = new Map(o.data.map(r => [r.order_no, r])); pend = new Map(u.data.map(r => [r.file_id, r]));
@@ -211,7 +223,7 @@ function subscribe() {
     if (p.eventType === 'DELETE') { const k = p.old && p.old.order_no; if (k) { rows.delete(k); dayCache.delete(String(k).slice(0, 8)); render(); } return; }
     const r = p.new; if (!r || !r.order_no) return;
     dayCache.delete(String(r.order_no).slice(0, 8));
-    if (F.q.trim() || ymd(new Date(r.first_at)) === F.date || rows.has(r.order_no)) { rows.set(r.order_no, r); render(); }
+    if (F.q.trim() || onDay(r) || rows.has(r.order_no)) { rows.set(r.order_no, r); render(); }
   }).on('postgres_changes', { event: '*', schema: 'public', table: 'photo_rot' }, p => {
     const r = p.new; if (!r || !r.file_id || rotOf(r.file_id) === ((r.deg % 360) + 360) % 360) return;
     ROTS.set(r.file_id, r.deg); render();
@@ -288,7 +300,8 @@ async function resolvePhoto(fid) {
     const later = o && isDone(o);
     const reopen = later ? { status: '待處理', note: '後回傳：' + (p.wh || '') + '新增照片，請再確認' } : {};
     const whMerged = p.wh && o && !list(o.wh).includes(p.wh) ? { wh: [...list(o.wh), p.wh].join('、') } : {};
-    const res = o ? await db.from('orders').update({ extra_photo_ids: extra, updated_at: new Date().toISOString(), edited_by: F.me || null, ...reopen, ...whMerged }).eq('order_no', no)
+    const newer = o && (!o.last_photo_at || new Date(p.received_at) > new Date(o.last_photo_at) ) ? { last_photo_at: p.received_at, last_photo_wh: p.wh || null } : {};
+    const res = o ? await db.from('orders').update({ extra_photo_ids: extra, updated_at: new Date().toISOString(), edited_by: F.me || null, ...reopen, ...whMerged, ...newer }).eq('order_no', no)
       : await db.from('orders').insert({ ...base, edited_by: F.me || null });
     if (res.error) return '儲存失敗：' + res.error.message;
     const r2 = await db.from('unmatched').update({ resolved_to: no }).eq('file_id', fid);
@@ -318,14 +331,14 @@ function visible() {
   const k = F.q.trim();
   return [...rows.values()].filter(o => {
     if (k && !(String(o.order_no).includes(k) || custOf(o).includes(k))) return false;
-    if ((!k || !F.allDates) && ymd(new Date(o.first_at)) !== F.date) return false;
+    if ((!k || !F.allDates) && !onDay(o)) return false;
     if (F.wh !== '全部' && !list(o.wh).includes(F.wh)) return false;
     if (F.st === '待處理' && isDone(o)) return false;
     if (F.st === '已處理' && !isDone(o)) return false;
     if (F.grp === '我的單') return F.me && o.maker === F.me;
     if (F.grp !== '全部') return o.grp === F.grp;
     return true;
-  }).sort((a, b) => (new Date(b.first_at) - new Date(a.first_at)) * (F.sort === 'old' ? -1 : 1));
+  }).sort((a, b) => (sortTime(b) - sortTime(a)) * (F.sort === 'old' ? -1 : 1));
 }
 function staffChips(arr) { return arr.length ? arr.map(esc).join('、') : '<span class="ocr">未辨識</span>'; }
 function card(o) {
@@ -337,7 +350,7 @@ function card(o) {
   const isNew = !first && !seen.has(o.order_no + o.updated_at);
   const done = isDone(o);
   return `<article class="card${done ? ' done' : ''}${isNew ? ' new' : ''}" data-no="${o.order_no}">
-  <div class="ch"><b>${esc(shortNo(o.order_no))}</b><time>${hm(o.first_at)}</time></div>
+  <div class="ch"><b>${esc(shortNo(o.order_no))}</b><time>${lateDay(o) ? `${md(o.first_at)} 建單・<span class="late">${md(o.last_photo_at)} ${hm(o.last_photo_at)} ${esc(o.last_photo_wh || '')}回傳</span>` : hm(o.first_at)}</time></div>
   <div class="cust">${esc(custOf(o)) || '<span class="ocr">客戶名稱未辨識</span>'}</div>
   ${o.wh ? `<span class="tag">${esc(o.wh)}</span>` : ''}<span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span>${String(o.order_no).includes('-') ? '<span class="tag">自製單</span>' : ''}<span class="tag ${done ? 'st' : 'wait'}">${done ? '已處理' : '待處理'}</span>${o.note ? `<span class="tag${/^(新增照片|後回傳|照片已被收回)/.test(String(o.note)) ? ' a' : ''}">${esc(o.note)}</span>` : ''}
   ${proc ? `<dl class="proc"><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>第一次覆核</dt><dd>${staffChips(ck)}</dd><dt>第二次覆核</dt><dd>${ck2.length ? staffChips(ck2) : '<span class="ocr">未辨識</span>'}</dd></dl>`
