@@ -49,6 +49,8 @@ header option{color:#000}
 .dseg{display:flex;border:1px solid var(--line);background:var(--card);border-radius:999px;overflow:hidden;min-height:40px}
 .dseg button,.dseg label{position:relative;display:flex;align-items:center;border:0;background:none;padding:0 16px;font-size:15px;cursor:pointer;border-right:1px solid var(--line);white-space:nowrap;color:var(--ink,#111)}
 .dseg label{border-right:0}
+.dseg label input,.dlab input{pointer-events:none}
+.bar.l7 input[type=search]{flex:0 1 240px;min-width:160px}
 .dseg .on{background:var(--g);color:#fff;font-weight:600}
 
 .bar.l4 input[type=search]{flex:1 1 200px}.fc{display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;background:var(--g);color:#fff;font-size:13px}.chip.on .fc{background:#fff;color:var(--g)}
@@ -402,7 +404,8 @@ function barHtml() {
   const all = `<label class="alld"><input type="checkbox" id="alld"${F.allDates ? ' checked' : ''} style="width:20px;height:20px;min-height:0"> 所有日期</label>`;
   const sort = `<button class="chip" id="sortBtn" title="切換排序">${F.sort === 'old' ? '舊 → 新 ⇅' : '新 → 舊 ⇅'}</button>`;
   const tabs = cls => `<nav class="${cls}" id="st">${['待處理', '已處理', '全部'].map(s => `<button class="tb${F.st === s ? ' on' : ''}" data-s="${s}">${s}<i data-cnt="${s}">0</i></button>`).join('')}<button class="tb ptab${F.st === '無法辨識' ? ' on' : ''}" data-s="無法辨識" id="pendChip">無法辨識區<i id="pendCnt">0</i></button></nav>`;
-  if (LAYOUT === 6 || LAYOUT === 7) return `<div class="bar"><div class="brow">${LAYOUT === 6 ? dateA : dateB}<span class="vsep"></span>${grp}${wh}</div><div class="brow">${q}${all}${sort}</div>${tabs('tabs')}</div>`;
+  if (LAYOUT === 7) return `<div class="bar l7"><div class="brow">${dateB}<span class="vsep"></span>${grp}${wh}<span class="vsep"></span>${q}${all}${sort}</div>${tabs('tabs')}</div>`;
+  if (LAYOUT === 6) return `<div class="bar"><div class="brow">${dateA}<span class="vsep"></span>${grp}${wh}</div><div class="brow">${q}${all}${sort}</div>${tabs('tabs')}</div>`;
   if (LAYOUT === 4) {
     const n = (F.grp !== '我的單') + (F.wh !== '全部') + (F.allDates ? 1 : 0);
     return `<div class="bar l4"><div class="brow">${date}${q}<button class="chip${MORE ? ' on' : ''}" id="moreBtn">篩選${n ? `<b class="fc">${n}</b>` : ''} ▾</button></div>${MORE ? `<div class="more"><div class="mrow">${grp}${wh}</div><div class="mrow"><span class="slb">搜尋範圍</span>${all}</div><div class="mrow"><span class="slb">排序</span>${sort}</div></div>` : ''}${tabs('tabs')}</div>`;
@@ -758,6 +761,8 @@ async function loadRots() {
 function bind() {
   const app = $('app');
   app.addEventListener('click', async e => {
+    const dl = e.target.closest('.dseg label, .dlab');
+    if (dl) { e.preventDefault(); if (Date.now() - (window._dpk || 0) < 400) return; window._dpk = Date.now(); const inp = dl.querySelector('input[type=date]'); try { inp.showPicker(); } catch (err) { inp.focus(); } return; }
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'out') { await db.auth.signOut(); location.reload(); return; }
     if (b.id === 'moreBtn') { MORE = !MORE; shell(); render(); return; }
