@@ -183,6 +183,11 @@ function fakePhoto(no, cust, a, b, maker, c) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="560"><rect width="800" height="560" fill="#666"/><rect x="20" y="20" width="760" height="520" fill="#fafaf7"/><text x="400" y="80" font-size="40" text-anchor="middle" fill="#222" letter-spacing="30">撿貨單</text><text x="40" y="130" font-size="20" fill="#222">客戶名稱 ${esc(cust)}</text><text x="500" y="130" font-size="20" fill="#222">貨單號碼 ${no}</text>${[0,1,2,3,4].map(i => `<line x1="40" y1="${180+i*50}" x2="760" y2="${180+i*50}" stroke="#bbb"/><ellipse cx="${440+i*37}" cy="${205+i*50}" rx="18" ry="14" fill="none" stroke="#c0392b" stroke-width="2.5"/>`).join('')}<text x="230" y="502" font-size="18" fill="#333">撿貨</text><rect x="290" y="482" width="70" height="28" fill="none" stroke="#c0392b"/><text x="325" y="502" font-size="17" text-anchor="middle" fill="#c0392b">${a}</text><text x="400" y="502" font-size="18" fill="#333">覆核</text><rect x="455" y="482" width="70" height="28" fill="none" stroke="#c0392b"/><text x="490" y="502" font-size="17" text-anchor="middle" fill="#c0392b">${b}</text><text x="570" y="502" font-size="18" fill="#333">製單 ${maker}</text>${c ? `<text x="560" y="440" font-size="16" fill="#1a3fa0">② 加工完成</text><rect x="680" y="420" width="70" height="28" fill="none" stroke="#c0392b"/><text x="715" y="440" font-size="17" text-anchor="middle" fill="#c0392b">${c}</text>` : ''}<text x="40" y="160" font-size="15" fill="#888">展示用假照片</text></svg>`;
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
+// 展示用：ERP「訂單」格式的預留單（沒有揀貨／覆核欄位，製單寫在備註）
+function fakeOrderPhoto(no, cust, maker, a, b, md) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect width="600" height="800" fill="#777"/><rect x="24" y="20" width="552" height="760" fill="#f4f8f6"/><text x="300" y="70" font-size="22" text-anchor="middle" font-weight="700" fill="#222">衣庫國際服裝有限公司</text><text x="300" y="104" font-size="22" text-anchor="middle" font-weight="700" fill="#222">訂單</text><line x1="50" y1="118" x2="550" y2="118" stroke="#333"/><text x="56" y="150" font-size="15" fill="#222">客戶名稱：${esc(cust)}(TD821800</text><text x="380" y="150" font-size="15" fill="#222">訂單日期：${no.slice(0, 4)}/${no.slice(4, 6)}/${no.slice(6, 8)}</text><text x="380" y="174" font-size="15" fill="#222">訂單編號：${no}</text><text x="56" y="174" font-size="15" fill="#222">聯 絡 人：藍楷森</text><text x="56" y="198" font-size="15" fill="#222">業　　務：客服A組</text><text x="56" y="222" font-size="15" fill="#222">送貨地址：花蓮縣花蓮市大禹街5號</text><text x="56" y="246" font-size="15" fill="#222">備　　註：*${md}預留單-${maker}*</text><text x="132" y="268" font-size="15" fill="#222">TRUCK，寄辰昌，出貨前匯款</text><text x="132" y="290" font-size="15" fill="#222">*到貨後與${md}備貨合併出貨</text><line x1="50" y1="304" x2="550" y2="304" stroke="#333" stroke-width="2"/><text x="56" y="326" font-size="14" fill="#222">序 品號　　　 品名　　　　　　 顏色 尺寸 數量 單位　單價　金額</text><line x1="50" y1="336" x2="550" y2="336" stroke="#333"/><text x="56" y="360" font-size="14" fill="#222">01 106-12#XL　CPSPORTS-106-涼感POLO衫　12　XL　 7　件　139　973</text><ellipse cx="380" cy="355" rx="18" ry="13" fill="none" stroke="#c0392b" stroke-width="2.5"/><text x="70" y="392" font-size="13" fill="#555">&lt;以下無資料&gt;</text><rect x="150" y="470" width="62" height="26" fill="none" stroke="#c0392b"/><text x="181" y="489" font-size="15" text-anchor="middle" fill="#c0392b">${a}</text><rect x="270" y="470" width="62" height="26" fill="none" stroke="#c0392b"/><text x="301" y="489" font-size="15" text-anchor="middle" fill="#c0392b">${b}</text><text x="120" y="532" font-size="26" fill="#1a2f6b">${md}</text><text x="262" y="526" font-size="20" fill="#c0392b">${md} 1641</text><text x="290" y="566" font-size="20" fill="#c0392b">併 1×2</text><line x1="50" y1="720" x2="550" y2="720" stroke="#333" stroke-width="2"/><text x="350" y="748" font-size="14" fill="#222">數量合計：7　金額總計：1,022</text><text x="56" y="750" font-size="13" fill="#888">展示用假照片</text></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
 function demoData() {
   const d = new Date(), P = String(d.getFullYear()) + pad(d.getMonth() + 1) + pad(d.getDate());
   const mk = (s, cust, maker, grp, p, c, u, ago, extra) => Object.assign({ order_no: P + s, customer: cust, maker, grp,
@@ -198,9 +203,10 @@ function demoData() {
      first_at: new Date(Date.now() - 26 * 3600000).toISOString(), last_photo_at: new Date(Date.now() - 20 * 60000).toISOString(), last_photo_wh: '加工',
      photo_ids: [fakePhoto(P + '200', '森御文創設計有限公司', 'Joan', 'Mio', 'Saber'), fakePhoto(P + '200', '森御文創設計有限公司', 'Joan', 'Mio', 'Saber', 'Anne')] }),
    mk('-Sophia-瑋凱', '瑋凱', 'Sophia', 'B', 'Mio', 'Luna', '', 200, { wh: '大倉、加工', ocr_checkers2: 'Anne', status: '已處理' }),
-   mk('009', '偉克特瑞客製化團體服', 'Tina', 'A', 'Hank', 'Anna', '', 60, { wh: '預留單', first_at: new Date(Date.now() - 4 * 86400000).toISOString() }),
-   mk('-Winnie-玄彩', '玄彩', 'Winnie', 'B', 'Hank', 'Joan', '', 90, { wh: '預留單', status: '待處理', note: '預留單回傳：貨已到齊，可以出貨',
-     first_at: new Date(Date.now() - 5 * 86400000).toISOString(), last_photo_at: new Date(Date.now() - 30 * 60000).toISOString(), last_photo_wh: '預留單' }),
+   (() => { const r = new Date(Date.now() - 5 * 86400000), rn = String(r.getFullYear()) + pad(r.getMonth() + 1) + pad(r.getDate()) + '017';
+     return mk('', '偉克特瑞客製化團體服', 'Tina', 'A', 'Hank', 'Anna', '', 25, { order_no: rn + '-預留', wh: '預留單',
+       photo_ids: [fakeOrderPhoto(rn, '偉克特瑞客製化團體服', 'Tina', 'Hank', 'Anna', (r.getMonth() + 1) + '/' + r.getDate())] }); })(),
+   mk('-Winnie-玄彩', '玄彩', 'Winnie', 'B', 'Hank', 'Joan', '', 90, { wh: '預留單', order_no: (() => { const r = new Date(Date.now() - 5 * 86400000); return String(r.getFullYear()) + pad(r.getMonth() + 1) + pad(r.getDate()) + '-Winnie-玄彩'; })() }),
    mk('215', '和峰服飾有限公司', 'Rita', 'B', 'Joan', '', 'Mio、Anne', 60, { wh: '大倉、加工', ocr_checkers2: '' }),
    mk('210', '捷耀企業社', 'Nina', 'A', 'Wendy', 'Allen', '', 30, { wh: '大倉' })].forEach(o => rows.set(o.order_no, o));
   const pf = fakePhoto('？', '（單號看不清楚）', '?', '?', '?');
@@ -270,7 +276,7 @@ function resultHtml(st) {
   const nb = `<button type="button" class="ri new${st.sel === '__new' ? ' on' : ''}" data-pick="__new">＋ 找不到，新增自製單</button>`;
   if (!st.qn.trim() && !st.qc.trim()) return '<div class="ocr">輸入單號或客戶名稱搜尋（打部分文字即可）</div>' + nb;
   const rowsH = st.res.map(o => { const no = String(o.order_no), d = no.slice(4, 6) + '/' + no.slice(6, 8);
-    return `<button type="button" class="ri${st.sel === no ? ' on' : ''}" data-pick="${esc(no)}"><b>${esc(custOf(o) || '（客戶未辨識）')}</b><span>${esc(o.maker || '?')}｜${no.includes('-') ? '自製單' : no}｜${d}${o.wh ? '｜' + esc(o.wh) : ''}</span></button>`; }).join('');
+    return `<button type="button" class="ri${st.sel === no ? ' on' : ''}" data-pick="${esc(no)}"><b>${esc(custOf(o) || '（客戶未辨識）')}</b><span>${esc(o.maker || '?')}｜${isManualNo(no) ? '自製單' : no}｜${d}${o.wh ? '｜' + esc(o.wh) : ''}</span></button>`; }).join('');
   return (rowsH || '<div class="ocr">找不到符合的訂單</div>') + nb;
 }
 let sTimer = {};
@@ -359,7 +365,7 @@ function card(o) {
   return `<article class="card${done ? ' done' : ''}${isNew ? ' new' : ''}" data-no="${o.order_no}">
   <div class="ch"><b>${esc(shortNo(o.order_no))}</b><time>${lateDay(o) ? `${md(o.first_at)} ${list(o.wh).includes(RESERVE) ? '預留' : '建單'}・<span class="late">${md(o.last_photo_at)} ${hm(o.last_photo_at)} ${esc(o.last_photo_wh || '')}回傳</span>` : hm(o.first_at)}</time></div>
   <div class="cust">${esc(custOf(o)) || '<span class="ocr">客戶名稱未辨識</span>'}</div>
-  ${o.wh ? `<span class="tag">${esc(o.wh)}</span>` : ''}${list(o.wh).includes(RESERVE) && slipDate(o) ? `<span class="tag rsv">${slipDate(o)} 預留</span>` : ''}<span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span>${String(o.order_no).includes('-') ? '<span class="tag">自製單</span>' : ''}<span class="tag ${done ? 'st' : 'wait'}">${done ? '已處理' : '待處理'}</span>${o.note ? `<span class="tag${/^(新增照片|後回傳|照片已被收回|預留單回傳)/.test(String(o.note)) ? ' a' : ''}">${esc(o.note)}</span>` : ''}
+  ${o.wh ? `<span class="tag">${esc(o.wh)}</span>` : ''}${list(o.wh).includes(RESERVE) && slipDate(o) ? `<span class="tag rsv">${slipDate(o)} 預留</span>` : ''}<span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span>${isManualNo(o.order_no) ? '<span class="tag">自製單</span>' : ''}<span class="tag ${done ? 'st' : 'wait'}">${done ? '已處理' : '待處理'}</span>${o.note && !/^管理者更改單號/.test(String(o.note)) ? `<span class="tag${/^(新增照片|後回傳|照片已被收回|預留單回傳)/.test(String(o.note)) ? ' a' : ''}">${esc(o.note)}</span>` : ''}
   ${proc ? `<dl class="proc"><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>第一次覆核</dt><dd>${staffChips(ck)}</dd><dt>第二次覆核</dt><dd>${ck2.length ? staffChips(ck2) : '<span class="ocr">未辨識</span>'}</dd></dl>`
     : `<dl><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>覆核</dt><dd>${staffChips(ck)}</dd></dl>`}
   ${manual ? `<div class="ocr">已由 ${esc(o.edited_by || '客服')} 確認（辨識結果：揀貨 ${esc(o.ocr_pickers || '—')}／覆核 ${esc(o.ocr_checkers || '—')}${proc ? '／第二次覆核 ' + esc(o.ocr_checkers2 || '—') : ''}）</div>` : ''}
@@ -411,7 +417,7 @@ async function renameOrder(o, to, confirmMerge) {
       wh: uni(list(t.wh), list(o.wh)).join('、') || null, updated_at: now, edited_by: by };
     ['customer', 'customer_fixed', 'maker', 'grp', 'pickers', 'checkers', 'checkers2', 'ocr_pickers', 'ocr_checkers', 'ocr_checkers2', 'sender'].forEach(k => { if (!t[k] && o[k]) row[k] = o[k]; });
   } else {
-    row = { ...o, order_no: to, updated_at: now, edited_by: by, note: o.note || '管理者更改單號（原 ' + from + '）' };
+    row = { ...o, order_no: to, updated_at: now, edited_by: by, note: /^管理者更改單號/.test(String(o.note || '')) ? null : o.note };
   }
   if (DEMO) {
     if (t) Object.assign(t, row); else rows.set(to, row);
