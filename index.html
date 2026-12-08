@@ -53,11 +53,14 @@ main{padding:16px max(4vw,14px) 60px}
 .cust{font-weight:600;margin:2px 0 6px}
 .tag{display:inline-block;font-size:12px;border-radius:6px;padding:1px 8px;background:var(--soft);margin:0 4px 4px 0;white-space:nowrap}
 .tag.a{background:#d93025;color:#fff}
+.tag.q{background:none;border:1px solid var(--line);color:var(--mute)}
+.tags{margin:2px 0 4px}
 .tag.rsv{background:#ede4ff;color:#4b2a91}.chip.rsv{border-color:#8b6fd1;color:#4b2a91}.chip.rsv.on{background:#6b46c1;border-color:#6b46c1;color:#fff}
 .tag.st{background:var(--lime);color:#0b3029}.tag.wait{background:var(--soft)}
 dl{display:grid;grid-template-columns:3.2em 1fr;gap:4px 8px;margin:8px 0;font-size:15px}
 dt{color:var(--mute)}dd{margin:0}
 dl.proc{grid-template-columns:5.6em 1fr}
+.adm .ed{align-items:start}.adm .ed select{height:auto}
 .whbox{border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin:0;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px}.whbox legend{color:var(--mute);padding:0 4px}.whbox label{display:flex;align-items:center;gap:6px;cursor:pointer}.whbox input{width:20px;height:20px;min-height:0}
 .ocr{font-size:12px;color:var(--mute)}
 .uns{background:color-mix(in srgb,var(--coral) 12%,transparent);border:1px solid color-mix(in srgb,var(--coral) 40%,transparent);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:14px}
@@ -319,6 +322,7 @@ async function resolvePhoto(fid) {
     if (res.error) return '儲存失敗：' + res.error.message;
     const r2 = await db.from('unmatched').update({ resolved_to: no }).eq('file_id', fid);
     if (r2.error) return '儲存失敗：' + r2.error.message;
+    act('attach', { order_no: no, file_id: fid, value: p.wh || '' });
     if (!o) await loadAll();
   }
   PS.delete(fid); dayCache.delete(compact(st.date)); pend.delete(fid); render(); return '';
@@ -365,7 +369,7 @@ function card(o) {
   return `<article class="card${done ? ' done' : ''}${isNew ? ' new' : ''}" data-no="${o.order_no}">
   <div class="ch"><b>${esc(shortNo(o.order_no))}</b><time>${lateDay(o) ? `${md(o.first_at)} ${list(o.wh).includes(RESERVE) ? '預留' : '建單'}・<span class="late">${md(o.last_photo_at)} ${hm(o.last_photo_at)} ${esc(o.last_photo_wh || '')}回傳</span>` : hm(o.first_at)}</time></div>
   <div class="cust">${esc(custOf(o)) || '<span class="ocr">客戶名稱未辨識</span>'}</div>
-  ${o.wh ? `<span class="tag">${esc(o.wh)}</span>` : ''}${list(o.wh).includes(RESERVE) && slipDate(o) ? `<span class="tag rsv">${slipDate(o)} 預留</span>` : ''}<span class="tag">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span>${isManualNo(o.order_no) ? '<span class="tag">自製單</span>' : ''}<span class="tag ${done ? 'st' : 'wait'}">${done ? '已處理' : '待處理'}</span>${o.note && !/^管理者更改單號/.test(String(o.note)) ? `<span class="tag${/^(新增照片|後回傳|照片已被收回|預留單回傳)/.test(String(o.note)) ? ' a' : ''}">${esc(o.note)}</span>` : ''}
+  <div class="tags">${o.note && !/^管理者更改單號/.test(String(o.note)) ? `<span class="tag${/^(新增照片|後回傳|照片已被收回|預留單回傳)/.test(String(o.note)) ? ' a' : ''}">${esc(o.note)}</span>` : ''}${done ? '<span class="tag st">已處理</span>' : ''}${list(o.wh).includes(RESERVE) && slipDate(o) ? `<span class="tag rsv">${slipDate(o)} 預留</span>` : ''}${o.wh ? `<span class="tag q">${esc(o.wh)}</span>` : ''}<span class="tag q">${o.maker ? esc(o.maker) + ' 製單' : '製單未辨識'}${o.grp && o.grp !== '獨立' ? ' · ' + o.grp + ' 組' : ''}</span>${isManualNo(o.order_no) ? '<span class="tag q">自製單</span>' : ''}</div>
   ${proc ? `<dl class="proc"><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>第一次覆核</dt><dd>${staffChips(ck)}</dd><dt>第二次覆核</dt><dd>${ck2.length ? staffChips(ck2) : '<span class="ocr">未辨識</span>'}</dd></dl>`
     : `<dl><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>覆核</dt><dd>${staffChips(ck)}</dd></dl>`}
   ${manual ? `<div class="ocr">已由 ${esc(o.edited_by || '客服')} 確認（辨識結果：揀貨 ${esc(o.ocr_pickers || '—')}／覆核 ${esc(o.ocr_checkers || '—')}${proc ? '／第二次覆核 ' + esc(o.ocr_checkers2 || '—') : ''}）</div>` : ''}
@@ -391,7 +395,7 @@ function adminPanel(o, ph) {
   <div class="ed"><label>製單<select data-a="maker"><option value="">（未指定）</option>${MAKERS.map(n => `<option${o.maker === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
   <fieldset class="whbox"><legend>倉別（可複選）</legend>${whs.map(w => `<label><input type="checkbox" data-aw="${esc(w)}"${list(o.wh).includes(w) ? ' checked' : ''}> ${esc(w)}</label>`).join('')}</fieldset></div>
   <div class="act"><button class="btn sm pri" data-asave="1">儲存基本資料</button></div>
-  <div class="phs">${ph.map((id, i) => `<div><button class="th" data-ph="${i}" aria-label="看第 ${i + 1} 張"><img loading="lazy" src="${esc(photoUrl(id, 300))}" alt=""${rotCss(id)}></button><button class="btn sm" data-unph="${i}">移回無法辨識區</button></div>`).join('')}</div>
+  <div class="phs">${ph.map((id, i) => `<div><button class="th" data-ph="${i}" aria-label="看第 ${i + 1} 張"><img loading="lazy" src="${esc(photoUrl(id, 300))}" alt=""${rotCss(id)}></button><button class="btn sm" data-unph="${i}">移回無法辨識區</button><button class="btn sm" data-reph="${i}" title="照片從這筆單拿出來，重新辨識一次">重新辨識</button></div>`).join('')}</div>
   <div class="act">${DELASK.has(o.order_no) ? `<span style="color:#d93025;font-size:14px">確定刪除？照片會移回無法辨識區重新歸類。</span><button class="btn sm danger" data-adel2="1">確定刪除</button><button class="btn sm" data-adelno="1">取消</button>` : `<button class="btn sm danger" data-adel="1">刪除這筆訂單</button>`}</div>
   <div class="err"></div></div>`;
 }
@@ -436,6 +440,12 @@ async function renameOrder(o, to, confirmMerge) {
   toast(`單號已改為 ${shortNo(to)}${t ? '（已合併）' : ''}`);
   return '';
 }
+// 通知 Apps Script 把這個操作同步回試算表（每分鐘處理一次）
+async function act(kind, f) {
+  if (DEMO) return '';
+  const r = await db.from('admin_actions').insert({ kind, order_no: f.order_no || null, file_id: f.file_id || null, value: f.value == null ? null : String(f.value), created_by: F.me || null });
+  return r.error ? r.error.message : '';
+}
 async function backToPending(o, ids) {
   const recs = ids.map(id => ({ file_id: id, sender: o.sender || null, received_at: o.first_at, wh: list(o.wh)[0] || null, resolved_to: null }));
   if (DEMO) { recs.forEach(r => pend.set(r.file_id, r)); return ''; }
@@ -452,7 +462,7 @@ async function adminAct(c, o, b) {
     patch.wh = [...c.querySelectorAll('[data-aw]:checked')].map(i => i.dataset.aw).join('、') || null;
     patch.grp = groupOf(patch.maker) || null;
     ADM.delete(o.order_no); DELASK.delete(o.order_no);   // 儲存後自動收合管理區
-    if (await save(o.order_no, patch)) { const s2 = document.querySelector(`[data-no="${o.order_no}"] .saved`); if (s2) s2.textContent = '已存檔'; }
+    if (await save(o.order_no, patch)) { act('meta', { order_no: o.order_no, value: JSON.stringify({ maker: patch.maker || '', wh: patch.wh || '' }) }); const s2 = document.querySelector(`[data-no="${o.order_no}"] .saved`); if (s2) s2.textContent = '已存檔'; }
     else ADM.add(o.order_no);
     return;
   }
@@ -460,13 +470,23 @@ async function adminAct(c, o, b) {
     const id = photosOf(o)[+b.dataset.unph]; if (!id) return;
     const m = await backToPending(o, [id]); if (m) return err('失敗：' + m);
     await save(o.order_no, { photo_ids: (o.photo_ids || []).filter(x => x !== id), extra_photo_ids: (o.extra_photo_ids || []).filter(x => x !== id) });
+    act('unlink', { order_no: o.order_no, file_id: id });
+    return;
+  }
+  if (b.dataset.reph) {
+    // 重新辨識：先把照片從這筆單拿出來，放進無法辨識區；辨識成功會自動歸到正確的單
+    const id = photosOf(o)[+b.dataset.reph]; if (!id) return;
+    const m = await backToPending(o, [id]); if (m) return err('失敗：' + m);
+    await save(o.order_no, { photo_ids: (o.photo_ids || []).filter(x => x !== id), extra_photo_ids: (o.extra_photo_ids || []).filter(x => x !== id) });
+    const m2 = await act('reocr', { order_no: o.order_no, file_id: id }); if (m2) return err('送出失敗：' + m2);
+    toast('已送出重新辨識，1～2 分鐘後會自動歸到辨識出來的單號，讀不到單號就會留在無法辨識區');
     return;
   }
   if (b.dataset.adel) { DELASK.add(o.order_no); render(); return; }
   if (b.dataset.adelno) { DELASK.delete(o.order_no); render(); return; }
   if (b.dataset.adel2) {
     const m = await backToPending(o, photosOf(o)); if (m) return err('失敗：' + m);
-    if (!DEMO) { const r = await db.from('orders').delete().eq('order_no', o.order_no); if (r.error) return err('刪除失敗：' + r.error.message); }
+    if (!DEMO) { const r = await db.from('orders').delete().eq('order_no', o.order_no); if (r.error) return err('刪除失敗：' + r.error.message); act('delete', { order_no: o.order_no }); }
     rows.delete(o.order_no); DELASK.delete(o.order_no); ADM.delete(o.order_no); dayCache.clear(); render();
   }
 }
@@ -478,7 +498,7 @@ function render() {
   const showPend = F.st === '無法辨識';
   $('grid').hidden = showPend;
   $('pend').innerHTML = !showPend ? '' : !p.length ? '<div class="empty">目前沒有無法辨識的照片</div>' : `<section class="pend"><h2>無法辨識區（${p.length}）</h2><p class="hint">系統讀不出單號的照片。點照片放大確認後，用單號或客戶名稱搜尋，點選正確的訂單再按「歸類」。</p>${p.map(x => { const st = pstate(x); return `<div class="pi" data-fid="${esc(x.file_id)}"><button class="th" data-pp="${esc(x.file_id)}" aria-label="看照片"><img loading="lazy" src="${esc(photoUrl(x.file_id, 300))}" alt=""${rotCss(x.file_id)}></button><div style="flex:1 1 300px"><div class="ocr">${x.wh ? esc(x.wh) + ' · ' : ''}${esc(x.sender || '')} · ${hm(x.received_at)} 收到</div>
-    <div class="pf"><input class="qn" placeholder="搜尋單號（例：301 或 20261202）" inputmode="numeric" value="${esc(st.qn)}"><input class="qc" placeholder="搜尋客戶名稱" value="${esc(st.qc)}"><button class="btn sm pri" data-res="1">歸類</button>${isAdmin ? '<button class="btn sm" data-drop="1" title="照片已失效或重複，從無法辨識區移除">移除</button>' : ''}</div>
+    <div class="pf"><input class="qn" placeholder="搜尋單號（例：301 或 20261202）" inputmode="numeric" value="${esc(st.qn)}"><input class="qc" placeholder="搜尋客戶名稱" value="${esc(st.qc)}"><button class="btn sm pri" data-res="1">歸類</button>${isAdmin ? '<button class="btn sm" data-reocr="1" title="改過辨識規則或名單後，再辨識一次">重新辨識</button>' : ''}${isAdmin ? '<button class="btn sm" data-drop="1" title="照片已失效或重複，從無法辨識區移除">移除</button>' : ''}</div>
     <div class="rl">${resultHtml(st)}</div>
     <div class="nb"${st.sel === '__new' ? '' : ' hidden'}><input type="date" class="pd" value="${st.date}" aria-label="日期"><input class="nc" placeholder="客戶名稱（照單上第二行）" value="${esc(st.cust)}"><select class="nm" aria-label="製單"><option value="">製單人員</option>${MAKERS.map(n => `<option${st.maker === n ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="err"></div></div></div>`; }).join('')}</section>`;
@@ -677,8 +697,15 @@ function bind() {
     if (b.dataset.drop) {
       const pi = b.closest('.pi'), fid = pi.dataset.fid;
       if (!pi.dataset.ask) { pi.dataset.ask = '1'; b.textContent = '確定移除？'; b.classList.add('danger'); return; }
-      if (!DEMO) { const r = await db.from('unmatched').update({ resolved_to: '已移除' }).eq('file_id', fid); if (r.error) { pi.querySelector('.err').textContent = '移除失敗：' + r.error.message; return; } }
+      if (!DEMO) { const r = await db.from('unmatched').update({ resolved_to: '已移除' }).eq('file_id', fid); if (r.error) { pi.querySelector('.err').textContent = '移除失敗：' + r.error.message; return; } act('drop', { file_id: fid }); }
       pend.delete(fid); PS.delete(fid); render(); return;
+    }
+    if (b.dataset.reocr && isAdmin) {
+      const pi = b.closest('.pi'), fid = pi.dataset.fid;
+      b.disabled = true; const m = await act('reocr', { file_id: fid });
+      if (m) { b.disabled = false; pi.querySelector('.err').textContent = '送出失敗：' + m; return; }
+      b.textContent = '重新辨識中…'; toast('已送出，1～2 分鐘後重新辨識；讀到單號就會自動歸類並從這裡消失');
+      return;
     }
     if (b.dataset.res) { const pi = b.closest('.pi'); pi.querySelector('.err').textContent = ''; b.disabled = true; const msg = await resolvePhoto(pi.dataset.fid); b.disabled = false; if (msg) pi.querySelector('.err').textContent = msg; return; }
     if (!o) return;
@@ -699,7 +726,7 @@ function bind() {
       return;
     }
     if (b.dataset.adm) { ADM.has(o.order_no) ? ADM.delete(o.order_no) : ADM.add(o.order_no); DELASK.delete(o.order_no); render(); return; }
-    if (isAdmin && (b.dataset.asave || b.dataset.unph || b.dataset.adel || b.dataset.adel2 || b.dataset.adelno || b.dataset.rn || b.dataset.rn2 || b.dataset.rnno)) { await adminAct(c, o, b); return; }
+    if (isAdmin && (b.dataset.asave || b.dataset.unph || b.dataset.reph || b.dataset.adel || b.dataset.adel2 || b.dataset.adelno || b.dataset.rn || b.dataset.rn2 || b.dataset.rnno)) { await adminAct(c, o, b); return; }
     if (b.dataset.done) { await save(o.order_no, isDone(o) ? { status: '待處理' } : { status: '已處理', ...(/^(新增照片|後回傳|照片已被收回)/.test(String(o.note || '')) ? { note: null } : {}) }); }
   });
   app.addEventListener('change', e => {
