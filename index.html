@@ -278,6 +278,7 @@ function demoData() {
 /* ---------- 資料 ---------- */
 async function loadAll() {
   if (DEMO) { render(); return; }
+  lastLoad = Date.now();
   let q = db.from('orders').select('*').order('first_at', { ascending: false }).limit(300);
   const s = F.q.trim(), k = s.replace(/[%,()]/g, '');
   const find = `order_no.ilike.%${k}%,customer.ilike.%${k}%,customer_fixed.ilike.%${k}%`;
@@ -293,8 +294,11 @@ async function loadAll() {
   await loadRots();
   render();
 }
+// 即時連線：斷線（網路不穩、電腦休眠）時 5 秒後自動重連，重連成功後重新載入一次，補上斷線期間的變動
+let CH = null, reTimer = null, wasDown = false;
 function subscribe() {
-  db.channel('ship').on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, p => {
+  if (CH) { try { db.removeChannel(CH); } catch (e) { } }
+  CH = db.channel('ship').on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, p => {
     if (p.eventType === 'DELETE') { const k = p.old && p.old.order_no; if (k) { rows.delete(k); dayCache.delete(String(k).slice(0, 8)); render(); } return; }
     const r = p.new; if (!r || !r.order_no) return;
     dayCache.delete(String(r.order_no).slice(0, 8));
@@ -305,8 +309,22 @@ function subscribe() {
     if ($('lb').classList.contains('on') && gal[gi] === r.file_id) drawRot();
   }).on('postgres_changes', { event: '*', schema: 'public', table: 'unmatched' }, p => {
     const r = p.new; if (!r) return; if (r.resolved_to) pend.delete(r.file_id); else pend.set(r.file_id, r); render();
-  }).subscribe(st => { live = st === 'SUBSCRIBED'; const el = $('live'); if (el) { el.classList.toggle('off', !live); el.lastChild.textContent = live ? '即時連線中' : '連線中斷，重新連線…'; } });
+  }).subscribe(st => {
+    live = st === 'SUBSCRIBED';
+    const el = $('live'); if (el) { el.classList.toggle('off', !live); el.lastChild.textContent = live ? '即時連線中' : '連線中斷，重新連線…'; }
+    if (live) { if (wasDown) { wasDown = false; loadAll(); } return; }
+    if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT' || st === 'CLOSED') {
+      wasDown = true; clearTimeout(reTimer); reTimer = setTimeout(subscribe, 5000);
+    }
+  });
 }
+// 分頁切回來（例如電腦休眠後）：超過 1 分鐘沒更新就重新載入，連線斷了就重連
+let lastLoad = Date.now();
+document.addEventListener('visibilitychange', () => {
+  if (DEMO || document.visibilityState !== 'visible') return;
+  if (!live) { clearTimeout(reTimer); wasDown = true; subscribe(); }
+  else if (Date.now() - lastLoad > 60000) loadAll();
+});
 async function save(no, patch) {
   const o = rows.get(no); if (!o) return false;
   patch.edited_by = F.me || null; patch.updated_at = new Date().toISOString();
@@ -417,7 +435,7 @@ function barHtml() {
 }
 function shell() {
   $('app').innerHTML = `${DEMO ? '<div class="demo">展示模式：目前是假資料，填入 Supabase 設定後就會顯示真的訂單。修改只存在這個畫面，重新整理就會還原。</div>' : ''}
-  <header><h1 style="display:flex;align-items:center;gap:10px"><img src="data:image/png;base64,${ICON}" alt="" width="34" height="34" style="background:#fff;border-radius:8px;padding:3px">出貨底單查詢</h1><span class="live${DEMO ? '' : ' off'}" id="live"><i></i><span>${DEMO ? '展示模式' : '連線中…'}</span></span>
+  <header><h1 style="display:flex;align-items:center;gap:10px"><img src="data:image/png;base64,${ICON}" alt="" width="34" height="34" style="background:#fff;border-radius:8px;padding:3px">出貨底單查詢</h1><span class="live${DEMO || live ? '' : ' off'}" id="live"><i></i><span>${DEMO ? '展示模式' : live ? '即時連線中' : '連線中…'}</span></span>
   <label style="font-size:14px;display:flex;gap:6px;align-items:center">我是 <select id="me"><option value="">（請選擇）</option>${Object.entries(CS_GROUPS).map(([g, ns]) => `<optgroup label="${g === '獨立' ? '其他' : g + ' 組'}">${ns.map(n => `<option${F.me === n ? ' selected' : ''}>${n}</option>`).join('')}</optgroup>`).join('')}</select></label>
   ${isAdmin ? '<span class="admtag">管理者</span>' : ''}${DEMO ? '' : '<button class="btn sm" id="out">登出</button>'}</header>
   ${barHtml()}
