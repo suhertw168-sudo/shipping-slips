@@ -470,13 +470,13 @@ function card(o) {
   ${proc ? `<dl class="proc"><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>第一次覆核</dt><dd>${staffChips(ck)}</dd><dt>第二次覆核</dt><dd>${ck2.length ? staffChips(ck2) : '<span class="ocr">未辨識</span>'}</dd></dl>`
     : `<dl><dt>揀貨</dt><dd>${staffChips(pk)}</dd><dt>覆核</dt><dd>${staffChips(ck)}</dd></dl>`}
   ${manual ? `<div class="ocr">已由 ${esc(o.edited_by || '客服')} 確認（辨識結果：揀貨 ${esc(o.ocr_pickers || '—')}／覆核 ${esc(o.ocr_checkers || '—')}${proc ? '／第二次覆核 ' + esc(o.ocr_checkers2 || '—') : ''}）</div>` : ''}
-  ${un.length ? `<div class="uns"><b>待確認人員</b>：看照片後點選他的角色${un.map(n => `<div class="row">${esc(n)}<button class="btn sm" data-as="pickers" data-n="${esc(n)}">是揀貨</button><button class="btn sm" data-as="checkers" data-n="${esc(n)}">${proc ? '是第一次覆核' : '是覆核'}</button>${proc ? `<button class="btn sm" data-as="checkers2" data-n="${esc(n)}">是第二次覆核</button>` : ''}</div>`).join('')}</div>` : ''}
+  
   <div class="thumbs">${ph.map((id, i) => `<button class="th" data-ph="${i}" aria-label="看第 ${i + 1} 張照片"><img loading="lazy" src="${esc(photoUrl(id, 300))}" alt=""${rotCss(id)}><i>${i + 1}/${ph.length}</i></button>`).join('') || '<span class="ocr">沒有照片</span>'}</div>
   <div class="ed">
     <label class="full">客戶名稱<input data-f="customer_fixed" value="${esc(custOf(o))}" placeholder="辨識錯誤可直接修改"></label>
-    <label>揀貨<input list="staffL" data-f="pickers" value="${esc(pk.join('、'))}" placeholder="多人用、分隔"></label>
-    <label>${proc ? '第一次覆核' : '覆核'}<input list="staffL" data-f="checkers" value="${esc(ck.join('、'))}" placeholder="多人用、分隔"></label>
-    ${proc ? `<label>第二次覆核<input list="staffL" data-f="checkers2" value="${esc(ck2.join('、'))}" placeholder="加工完成後的覆核"></label>` : ''}
+    <label>揀貨<input list="staffL" data-f="pickers" value="${esc(pk.join('、'))}" placeholder="${un.length ? esc(un.join('、')) + '？' : '多人用、分隔'}"></label>
+    <label>${proc ? '第一次覆核' : '覆核'}<input list="staffL" data-f="checkers" value="${esc(ck.join('、'))}" placeholder="${un.length ? esc(un.join('、')) + '？' : '多人用、分隔'}"></label>
+    ${proc ? `<label>第二次覆核<input list="staffL" data-f="checkers2" value="${esc(ck2.join('、'))}" placeholder="${un.length ? esc(un.join('、')) + '？' : '加工完成後的覆核'}"></label>` : ''}
   </div>
   <div class="act"><button class="btn pri sm" data-save="1">存檔</button>
   <button class="btn sm" data-done="1">${done ? '改回待處理' : '已處理'}</button>${isAdmin ? `<button class="btn sm" data-adm="1">${ADM.has(o.order_no) ? '收起管理' : '管理'}</button>` : ''}<span class="saved" aria-live="polite"></span></div>
