@@ -437,6 +437,8 @@ function shell() {
   $('app').innerHTML = `${DEMO ? '<div class="demo">展示模式：目前是假資料，填入 Supabase 設定後就會顯示真的訂單。修改只存在這個畫面，重新整理就會還原。</div>' : ''}
   <header><h1 style="display:flex;align-items:center;gap:10px"><img src="data:image/png;base64,${ICON}" alt="" width="34" height="34" style="background:#fff;border-radius:8px;padding:3px">出貨底單查詢</h1><span class="live${DEMO || live ? '' : ' off'}" id="live"><i></i><span>${DEMO ? '展示模式' : live ? '即時連線中' : '連線中…'}</span></span>
   <label style="font-size:14px;display:flex;gap:6px;align-items:center">我是 <select id="me"><option value="">（請選擇）</option>${Object.entries(CS_GROUPS).map(([g, ns]) => `<optgroup label="${g === '獨立' ? '其他' : g + ' 組'}">${ns.map(n => `<option${F.me === n ? ' selected' : ''}>${n}</option>`).join('')}</optgroup>`).join('')}</select></label>
+  <button class="btn sm" id="slipBtn" title="下載空白車縫單的 Word 檔，日期自動帶今天">⤓ 空白車縫單範例</button>
+  <button class="btn sm" id="slipBtn2" title="下載空白大榮單的 Word 檔，日期自動帶今天">⤓ 空白大榮單範例</button>
   ${isAdmin ? '<span class="admtag">管理者</span>' : ''}${DEMO ? '' : '<button class="btn sm" id="out">登出</button>'}</header>
   ${barHtml()}
   <main><div class="err" id="err" role="alert"></div><div id="pend"></div><p class="info" id="info"></p><div class="grid" id="grid"></div></main>`;
@@ -783,6 +785,8 @@ function bind() {
     if (dl) { e.preventDefault(); if (Date.now() - (window._dpk || 0) < 400) return; window._dpk = Date.now(); const inp = dl.querySelector('input[type=date]'); try { inp.showPicker(); } catch (err) { inp.focus(); } return; }
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'out') { await db.auth.signOut(); location.reload(); return; }
+    if (b.id === 'slipBtn') { downloadSlip('空白車縫單範例', '總倉送倉儲車縫', true); return; }
+    if (b.id === 'slipBtn2') { downloadSlip('空白大榮單範例', '總倉寄大榮', false); return; }
     if (b.id === 'moreBtn') { MORE = !MORE; shell(); render(); return; }
     if (b.dataset.lay) { LAYOUT = +b.dataset.lay; document.body.classList.toggle('lay3', LAYOUT === 3); shell(); render(); return; }
     if (b.id === 'dPrev' || b.id === 'dNext' || b.id === 'dToday' || b.id === 'dYest') {
@@ -900,6 +904,61 @@ function bind() {
     if (e.key === '-') stepZoom(-1);
     if (e.key === '0') applyZoom(1);
   });
+}
+
+/* ---------- 下載空白車縫單、大榮單範例（Word） ----------
+   版面照 Code.gs 的 parseManual_ 規則排：邊界窄（1.27 公分）、中間留白給客服自己打，檢貨表格固定在頁面最下緣（浮動表格，打字不會把它往下推）；第一行「英文名-說明 年/月/日」、第二行只有客戶名稱、最下面「檢貨／第一次核點／第二次核點」表格。
+   改版面時注意：第二次核點不要寫「加工」（整張會被當成加工單），客戶名稱那行不要加標籤。 */
+const SLIP_KINDS = ['總倉送倉儲車縫', '大倉取回送倉儲車縫', '備貨單', '預留單', '總倉寄大榮', '大倉寄大榮'];
+function slipDocXml(d, kind, withTable) {
+  const FONT = '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial" w:eastAsia="微軟正黑體"/>';
+  const rpr = (pt, o = {}) => `<w:rPr>${FONT}${o.b ? '<w:b/>' : ''}${o.ph ? '<w:color w:val="595959"/>' : ''}<w:sz w:val="${pt * 2}"/><w:szCs w:val="${pt * 2}"/></w:rPr>`;
+  const run = (t, pt, o) => `<w:r>${rpr(pt, o)}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>`;
+  let sid = 100;
+  // 可以點選填寫的欄位；ph＝還沒填的灰色提示字，點一下打字就會整個換掉
+  const field = (name, t, pt, kind, ph) => `<w:sdt><w:sdtPr>${rpr(pt, { b: 1 })}<w:alias w:val="${name}"/><w:tag w:val="${name}"/><w:id w:val="${++sid}"/>${ph ? '<w:showingPlcHdr/>' : ''}${kind}</w:sdtPr><w:sdtContent>${run(t, pt, { b: 1, ph })}</w:sdtContent></w:sdt>`;
+  const combo = a => `<w:comboBox>${a.map(x => `<w:listItem w:displayText="${esc(x)}" w:value="${esc(x)}"/>`).join('')}</w:comboBox>`;
+  const p = (inner, o = {}) => `<w:p><w:pPr><w:spacing w:before="${o.before || 0}" w:after="${o.after || 0}"/>${o.c ? '<w:jc w:val="center"/>' : ''}${rpr(o.pt || 14)}</w:pPr>${inner}</w:p>`;
+  const table = (ws, rows) => `<w:tbl><w:tblPr><w:tblpPr w:leftFromText="0" w:rightFromText="0" w:topFromText="120" w:bottomFromText="0" w:vertAnchor="margin" w:horzAnchor="margin" w:tblpXSpec="center" w:tblpYSpec="bottom"/><w:tblW w:w="${ws.reduce((a, b) => a + b)}" w:type="dxa"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(s => `<w:${s} w:val="single" w:sz="8" w:space="0" w:color="000000"/>`).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${ws.map(w => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows.map(r => `<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="${r.h}" w:hRule="atLeast"/></w:trPr>${r.t.map((t, i) => `<w:tc><w:tcPr><w:tcW w:w="${ws[i]}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>${p(t ? run(t, r.pt, { b: r.b }) : `<w:r>${rpr(r.pt)}</w:r>`, { c: r.c })}</w:tc>`).join('')}</w:tr>`).join('')}</w:tbl>`;
+  const date = `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${
+  p(field('英文名', '英文名', 22, '<w:text/>', true) + run('-', 22, { b: 1 }) + field('單據說明', kind, 22, combo(SLIP_KINDS)) + run(' ', 22, { b: 1 })
+    + field('日期', date, 22, `<w:date w:fullDate="${ymd(d)}T00:00:00Z"><w:dateFormat w:val="yyyy/M/d"/><w:lid w:val="zh-TW"/><w:storeMappedDataAs w:val="dateTime"/><w:calendar w:val="gregorian"/></w:date>`), { c: 1, after: 120 })
+}${p(field('客戶名稱', '點這裡填：客戶名稱', 26, '<w:text/>', true), { c: 1, after: 280 })
+}${withTable ? table([2616, 2616, 2616, 2616], [{ h: 560, pt: 14, b: 1, c: 1, t: ['檢貨', '第一次核點', '第二次核點', '最終箱才數'] }, { h: 1250, pt: 14, c: 1, t: ['', '', '', ''] }]) : ''
+}${p('').repeat(10)}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+}
+// .docx 就是 zip：這裡自己組（不壓縮），不用再載入別的程式庫
+function zipStore(files) {
+  const enc = new TextEncoder(), parts = [], cen = []; let off = 0, cenLen = 0;
+  const crc = u => { let c = -1; for (const b of u) { c ^= b; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xEDB88320 : 0); } return (c ^ -1) >>> 0; };
+  const rec = (sig, f) => { const u = new Uint8Array(4 + f.reduce((a, x) => a + x[1], 0)), v = new DataView(u.buffer); v.setUint32(0, sig, true); let i = 4; for (const [n, s] of f) { s === 2 ? v.setUint16(i, n, true) : v.setUint32(i, n, true); i += s; } return u; };
+  for (const [name, text] of files) {
+    const n = enc.encode(name), u = enc.encode(text), c = crc(u);
+    const base = [[20, 2], [0x0800, 2], [0, 2], [0, 2], [0x21, 2], [c, 4], [u.length, 4], [u.length, 4], [n.length, 2], [0, 2]];
+    const l = rec(0x04034b50, base), h = rec(0x02014b50, [[20, 2], ...base, [0, 2], [0, 2], [0, 2], [0, 4], [off, 4]]);
+    parts.push(l, n, u); cen.push(h, n); off += l.length + n.length + u.length; cenLen += h.length + n.length;
+  }
+  return [...parts, ...cen, rec(0x06054b50, [[0, 2], [0, 2], [files.length, 2], [files.length, 2], [cenLen, 4], [off, 4], [0, 2]])];
+}
+// 車縫單有下方的檢貨表格；大榮單預設標題不同、沒有表格
+function downloadSlip(name, kind, withTable) {
+  const d = new Date(), W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', CT = 'application/vnd.openxmlformats-officedocument.wordprocessingml', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const files = [
+    ['[Content_Types].xml', `${X}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${CT}.document.main+xml"/><Override PartName="/word/settings.xml" ContentType="${CT}.settings+xml"/><Override PartName="/word/styles.xml" ContentType="${CT}.styles+xml"/></Types>`],
+    ['_rels/.rels', `${X}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="word/document.xml"/></Relationships>`],
+    ['word/_rels/document.xml.rels', `${X}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/settings" Target="settings.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
+    ['word/settings.xml', `${X}<w:settings xmlns:w="${W}"><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`],
+    ['word/styles.xml', `${X}<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial" w:eastAsia="微軟正黑體"/><w:sz w:val="28"/><w:szCs w:val="28"/><w:lang w:val="en-US" w:eastAsia="zh-TW"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`],
+    ['word/document.xml', slipDocXml(d, kind, withTable)],
+  ];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(zipStore(files), { type: CT + '.document' }));
+  a.download = `${name}-${ymd(d).replace(/-/g, '')}.docx`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  toast('已下載，打開後填英文名、客戶名稱和內容就可以列印');
 }
 
 function loginView() {
