@@ -134,6 +134,7 @@ dl.proc{grid-template-columns:5.6em 1fr}
 .ed .full{grid-column:1/-1}
 .act{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
 .saved{font-size:13px;color:var(--acc)}
+.dirty{font-size:14px;color:#b3261e;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}.dirty[hidden]{display:none}
 .chip.red{border-color:#d93025;color:#d93025;font-weight:600}
 .chip.red.on{background:#d93025;color:#fff}
 .chip.red b{display:inline-block;min-width:1.5em;margin-left:4px;padding:0 5px;border-radius:999px;background:#d93025;color:#fff;font-size:13px}
@@ -327,12 +328,64 @@ document.addEventListener('visibilitychange', () => {
 });
 async function save(no, patch) {
   const o = rows.get(no); if (!o) return false;
+  const snap = { ...DRAFT.get(no) };   // 按下存檔當時打的內容；存檔途中又改的字要留著
   patch.edited_by = F.me || null; patch.updated_at = new Date().toISOString();
   Object.assign(o, patch);
-  if (DEMO) { render(); return true; }
+  if (DEMO) { draftSaved(no, patch, snap); render(); return true; }
   const { error } = await db.from('orders').update(patch).eq('order_no', no);
   if (error) { showErr('儲存失敗：' + error.message); return false; }
-  render(); return true;
+  draftSaved(no, patch, snap); render(); return true;
+}
+/* ---------- 打到一半、還沒存檔的內容 ----------
+ * 別的單更新時整個畫面會重畫。這裡記住每張單還沒存檔的欄位，重畫後放回去；
+ * 游標位置也會還原；注音選字選到一半時先不重畫，選完再補 */
+const DRAFT = new Map();   // 單號 → { 欄位: 打到一半的內容 }
+let composing = false, renderLater = false;
+const draftKey = i => i.dataset.f || (i.dataset.a ? 'a:' + i.dataset.a : i.dataset.a2 ? 'a2:' + i.dataset.a2 : i.dataset.aw ? 'aw:' + i.dataset.aw : '');
+const isAdmKey = k => /^a2?:|^aw:/.test(k);
+const draftVal = i => i.type === 'checkbox' ? i.checked : i.value;
+const baseVal = i => i.type === 'checkbox' ? i.defaultChecked : i.tagName === 'SELECT' ? (([...i.options].find(x => x.defaultSelected) || i.options[0]).value) : i.defaultValue;
+const hasDraft = no => Object.keys(DRAFT.get(no) || {}).some(k => !isAdmKey(k));
+function dropDraft(no, test) {
+  const d = DRAFT.get(no); if (!d) return;
+  Object.keys(d).forEach(k => { if (test(k)) delete d[k]; });
+  if (!Object.keys(d).length) DRAFT.delete(no);
+}
+function draftSaved(no, patch, snap) {
+  const d = DRAFT.get(no); if (!d) return;
+  dropDraft(no, k => d[k] === snap[k] && (k in patch || (isAdmKey(k) && 'maker' in patch)));
+}
+function noteDraft(i) {
+  const c = i.closest('.card'), k = draftKey(i); if (!c || !k) return;
+  const no = c.dataset.no;
+  if (draftVal(i) === baseVal(i)) dropDraft(no, x => x === k);
+  else DRAFT.set(no, { ...DRAFT.get(no), [k]: draftVal(i) });
+  showDirty(c);
+}
+function showDirty(c) { const e = c.querySelector('.dirty'); if (e) e.hidden = !hasDraft(c.dataset.no); }
+function putDrafts() {
+  document.querySelectorAll('#grid .card').forEach(c => {
+    if (!DRAFT.has(c.dataset.no)) return;
+    c.querySelectorAll('input,select').forEach(i => {
+      const k = draftKey(i), d = DRAFT.get(c.dataset.no); if (!k || !d || !(k in d)) return;
+      if (i.type === 'checkbox') i.checked = d[k]; else i.value = d[k];
+      if (draftVal(i) === baseVal(i)) dropDraft(c.dataset.no, x => x === k);   // 別人已經改成一樣的內容
+    });
+    showDirty(c);
+  });
+}
+// 記住游標在哪一格，回傳「放回去」的函式
+function keepFocus() {
+  const a = document.activeElement; if (!a || !/^(INPUT|SELECT)$/.test(a.tagName)) return () => {};
+  const c = a.closest('#grid .card'), p = a.closest('#pend .pi'); if (!c && !p) return () => {};
+  const k = c ? draftKey(a) : a.classList[0]; if (!k) return () => {};
+  let s = null, e = null; try { s = a.selectionStart; e = a.selectionEnd; } catch (x) { }
+  return () => {
+    const box = c ? document.querySelector(`#grid .card[data-no="${CSS.escape(c.dataset.no)}"]`) : document.querySelector(`#pend .pi[data-fid="${CSS.escape(p.dataset.fid)}"]`);
+    const n = box && [...box.querySelectorAll('input,select')].find(i => (c ? draftKey(i) : i.classList[0]) === k); if (!n) return;
+    n.focus({ preventScroll: true });
+    if (s != null) try { n.setSelectionRange(s, e); } catch (x) { }
+  };
 }
 /* ---------- 無法辨識區：用單號或客戶名稱搜尋 → 點選結果 → 歸類 ---------- */
 const PS = new Map(), dayCache = new Map();
@@ -482,6 +535,7 @@ function card(o) {
   </div>
   <div class="act"><button class="btn pri sm" data-save="1">存檔</button>
   <button class="btn sm" data-done="1">${done ? '改回待處理' : '已處理'}</button>${isAdmin ? `<button class="btn sm" data-adm="1">${ADM.has(o.order_no) ? '收起管理' : '管理'}</button>` : ''}<span class="saved" aria-live="polite"></span></div>
+  <div class="dirty" hidden>有修改還沒存檔<button class="btn sm" data-undo="1">取消修改</button></div>
   ${isAdmin && ADM.has(o.order_no) ? adminPanel(o, ph) : ''}</article>`;
 }
 function adminPanel(o, ph) {
@@ -535,7 +589,7 @@ async function renameOrder(o, to, confirmMerge) {
     if (d.error) return '新單號已建立，但舊單號刪除失敗：' + d.error.message;
     rows.delete(from); rows.set(to, { ...(t || {}), ...row });
   }
-  RENAME.delete(from); ADM.delete(from); ADM.delete(to); dayCache.clear(); render();
+  DRAFT.delete(from); RENAME.delete(from); ADM.delete(from); ADM.delete(to); dayCache.clear(); render();
   toast(`單號已改為 ${shortNo(to)}${t ? '（已合併）' : ''}`);
   return '';
 }
@@ -555,7 +609,7 @@ async function adminAct(c, o, b) {
   const err = m => { const e = c.querySelector('.adm .err'); if (e) e.textContent = m; };
   if (b.dataset.rn) { const m = await renameOrder(o, c.querySelector('[data-a2="no"]').value.trim(), false); if (m) err(m); return; }
   if (b.dataset.rn2) { const m = await renameOrder(o, RENAME.get(o.order_no).to, true); if (m) err(m); return; }
-  if (b.dataset.rnno) { RENAME.delete(o.order_no); render(); return; }
+  if (b.dataset.rnno) { dropDraft(o.order_no, k => k === 'a2:no'); RENAME.delete(o.order_no); render(); return; }
   if (b.dataset.asave) {
     const patch = {}; c.querySelectorAll('[data-a]').forEach(i => { patch[i.dataset.a] = i.value.trim() || null; });
     patch.wh = [...c.querySelectorAll('[data-aw]:checked')].map(i => i.dataset.aw).join('、') || null;
@@ -589,8 +643,12 @@ async function adminAct(c, o, b) {
     rows.delete(o.order_no); DELASK.delete(o.order_no); ADM.delete(o.order_no); dayCache.clear(); render();
   }
 }
+// 從 LINE 下載失敗的照片：沒有圖檔，只列出誰在什麼時候傳的
+const noPhoto = x => String(x.file_id).startsWith('nophoto-');
 function render() {
   if (!$('grid')) return;
+  if (composing) { renderLater = true; return; }
+  const refocus = keepFocus();
   const p = [...pend.values()].filter(x => F.wh === '全部' || !x.wh || x.wh === F.wh)
     .sort((a, b) => (new Date(b.received_at) - new Date(a.received_at)) * (F.sort === 'old' ? -1 : 1));
   const pc = $('pendChip'); if (pc) { $('pendCnt').textContent = p.length; pc.classList.toggle('zero', !p.length); }
@@ -600,7 +658,8 @@ function render() {
   document.querySelectorAll('[data-cnt]').forEach(e => { e.textContent = cnt[e.dataset.cnt]; });
   const showPend = F.st === '無法辨識';
   $('grid').hidden = showPend;
-  $('pend').innerHTML = !showPend ? '' : !p.length ? '<div class="empty">目前沒有無法辨識的照片</div>' : `<section class="pend"><h2>無法辨識區（${p.length}）</h2><p class="hint">系統讀不出單號的照片。點照片放大確認後，用單號或客戶名稱搜尋，點選正確的訂單再按「歸類」。</p>${p.map(x => { const st = pstate(x); return `<div class="pi" data-fid="${esc(x.file_id)}"><button class="th" data-pp="${esc(x.file_id)}" aria-label="看照片"><img loading="lazy" src="${esc(photoUrl(x.file_id, 300))}" alt=""${rotCss(x.file_id)}></button><div style="flex:1 1 300px"><div class="ocr">${x.wh ? esc(x.wh) + ' · ' : ''}${esc(x.sender || '')} · ${hm(x.received_at)} 收到</div>
+  $('pend').innerHTML = !showPend ? '' : !p.length ? '<div class="empty">目前沒有無法辨識的照片</div>' : `<section class="pend"><h2>無法辨識區（${p.length}）</h2><p class="hint">系統讀不出單號的照片。點照片放大確認後，用單號或客戶名稱搜尋，點選正確的訂單再按「歸類」。</p>${p.map(x => { if (noPhoto(x)) return `<div class="pi" data-fid="${esc(x.file_id)}"><div style="flex:1 1 300px"><div class="ocr">${x.wh ? esc(x.wh) + ' · ' : ''}${esc(x.sender || '')} · ${md(x.received_at)} ${hm(x.received_at)} 傳送</div>
+    <b>這張照片沒有下載成功</b><div>系統已重試多次。請同仁在 LINE 群組重新傳一次，補傳後再按「移除」。</div><div class="pf"><button class="btn sm" data-drop="1">移除</button></div><div class="err"></div></div></div>`; const st = pstate(x); return `<div class="pi" data-fid="${esc(x.file_id)}"><button class="th" data-pp="${esc(x.file_id)}" aria-label="看照片"><img loading="lazy" src="${esc(photoUrl(x.file_id, 300))}" alt=""${rotCss(x.file_id)}></button><div style="flex:1 1 300px"><div class="ocr">${x.wh ? esc(x.wh) + ' · ' : ''}${esc(x.sender || '')} · ${hm(x.received_at)} 收到</div>
     <div class="pf"><input class="qn" placeholder="搜尋單號（例：301 或 20261202）" inputmode="numeric" value="${esc(st.qn)}"><input class="qc" placeholder="搜尋客戶名稱" value="${esc(st.qc)}"><button class="btn sm pri" data-res="1">歸類</button>${isAdmin ? '<button class="btn sm" data-reocr="1" title="改過辨識規則或名單後，再辨識一次">重新辨識</button>' : ''}${isAdmin ? '<button class="btn sm" data-drop="1" title="照片已失效或重複，從無法辨識區移除">移除</button>' : ''}</div>
     <div class="rl">${resultHtml(st)}</div>
     <div class="nb"${st.sel === '__new' ? '' : ' hidden'}><input type="date" class="pd" value="${st.date}" aria-label="日期"><input class="nc" placeholder="客戶名稱（照單上第二行）" value="${esc(st.cust)}"><select class="nm" aria-label="製單"><option value="">製單人員</option>${MAKERS.map(n => `<option${st.maker === n ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
@@ -611,8 +670,8 @@ function render() {
   const parts = showPend ? [whT, '無法辨識區'] : [who, whT, F.st === '全部' ? '全部狀態' : F.st, dayT].concat(F.q.trim() ? [`搜尋「${F.q.trim()}」`] : []);
   $('info').className = 'info now';
   $('info').innerHTML = `目前顯示：${parts.map(x => `<b>${esc(x)}</b>`).join('・')}，共 ${showPend ? p.length + ' 張' : v.length + ' 筆'}`;
-  const keep = document.activeElement && document.activeElement.closest('.card') ? null : 1;
   $('grid').innerHTML = v.length ? v.map(card).join('') : `<div class="empty">${F.grp === '我的單' && !F.me ? '請先在右上角選擇「我是」' : '沒有符合的單'}</div>`;
+  putDrafts(); refocus();
   v.forEach(o => seen.add(o.order_no + o.updated_at)); first = false;
   if (NAV && $('lb').classList.contains('on')) lbInfo();   // 照片畫面開著時，資訊跟著更新
   if (!$('staffL')) document.body.insertAdjacentHTML('beforeend', `<datalist id="staffL">${STAFF.map(n => `<option value="${n}">`).join('')}</datalist>`);
@@ -645,6 +704,7 @@ async function lbDone() {
   const o = rows.get(NAV.no); if (!o) return;
   const list = navList(), k = list.indexOf(NAV.no), nextNo = list.slice(k + 1).find(n => photosOf(rows.get(n)).length);
   if (isDone(o)) { if (nextNo) openOrder(nextNo, 0); else toast('已經是最後一張單了'); return; }
+  if (hasDraft(o.order_no)) { toast('這張單有修改還沒存檔，請先關閉照片，按「存檔」或「取消修改」'); return; }
   // 防呆：還有照片沒看過，先跳到沒看的那張
   const unseen = gal.findIndex((_, i) => !NAV.seen.has(i));
   if (unseen >= 0) { gi = unseen; showLB(); toast(`還有照片沒看（第 ${unseen + 1} 張），看完再按 Enter`); return; }
@@ -780,6 +840,11 @@ async function loadRots() {
 
 function bind() {
   const app = $('app');
+  app.addEventListener('input', e => noteDraft(e.target));
+  app.addEventListener('change', e => noteDraft(e.target));
+  app.addEventListener('compositionstart', () => { composing = true; });
+  const endComp = () => { if (!composing) return; composing = false; setTimeout(() => { if (renderLater && !composing) { renderLater = false; render(); } }, 0); };
+  app.addEventListener('compositionend', endComp); app.addEventListener('focusout', endComp);
   app.addEventListener('click', async e => {
     const dl = e.target.closest('.dseg label, .dlab');
     if (dl) { e.preventDefault(); if (Date.now() - (window._dpk || 0) < 400) return; window._dpk = Date.now(); const inp = dl.querySelector('input[type=date]'); try { inp.showPicker(); } catch (err) { inp.focus(); } return; }
@@ -812,7 +877,7 @@ function bind() {
     if (b.dataset.drop) {
       const pi = b.closest('.pi'), fid = pi.dataset.fid;
       if (!pi.dataset.ask) { pi.dataset.ask = '1'; b.textContent = '確定移除？'; b.classList.add('danger'); return; }
-      if (!DEMO) { const r = await db.from('unmatched').update({ resolved_to: '已移除' }).eq('file_id', fid); if (r.error) { pi.querySelector('.err').textContent = '移除失敗：' + r.error.message; return; } act('drop', { file_id: fid }); }
+      if (!DEMO) { const r = await db.from('unmatched').update({ resolved_to: '已移除' }).eq('file_id', fid); if (r.error) { pi.querySelector('.err').textContent = '移除失敗：' + r.error.message; return; } if (!fid.startsWith('nophoto-')) act('drop', { file_id: fid }); }
       pend.delete(fid); PS.delete(fid); render(); return;
     }
     if (b.dataset.reocr && isAdmin) {
@@ -832,6 +897,7 @@ function bind() {
       v[k].push(n);
       await save(o.order_no, Object.fromEntries(Object.entries(v).map(([x, y]) => [x, y.join('、')]))); return;
     }
+    if (b.dataset.undo) { dropDraft(o.order_no, k => !isAdmKey(k)); render(); return; }
     if (b.dataset.save) {
       const patch = {}; c.querySelectorAll('[data-f]').forEach(i => { patch[i.dataset.f] = ['pickers', 'checkers', 'checkers2'].includes(i.dataset.f) ? list(i.value).join('、') : i.value.trim(); });
       if ('customer_fixed' in patch) patch.customer_fixed = patch.customer_fixed && patch.customer_fixed !== (o.customer || '') ? patch.customer_fixed : null;
@@ -840,8 +906,9 @@ function bind() {
       if (await save(o.order_no, patch)) { const s = document.querySelector(`[data-no="${o.order_no}"] .saved`); if (s) s.textContent = '已存檔'; }
       return;
     }
-    if (b.dataset.adm) { ADM.has(o.order_no) ? ADM.delete(o.order_no) : ADM.add(o.order_no); DELASK.delete(o.order_no); render(); return; }
+    if (b.dataset.adm) { dropDraft(o.order_no, isAdmKey); ADM.has(o.order_no) ? ADM.delete(o.order_no) : ADM.add(o.order_no); DELASK.delete(o.order_no); render(); return; }
     if (isAdmin && (b.dataset.asave || b.dataset.unph || b.dataset.reph || b.dataset.adel || b.dataset.adel2 || b.dataset.adelno || b.dataset.rn || b.dataset.rn2 || b.dataset.rnno)) { await adminAct(c, o, b); return; }
+    if (b.dataset.done && !isDone(o) && hasDraft(o.order_no)) { c.querySelector('.saved').textContent = '請先按「存檔」或「取消修改」，再按已處理'; return; }
     if (b.dataset.done) { await save(o.order_no, isDone(o) ? { status: '待處理' } : { status: '已處理', ...(/^(新增照片|後回傳|照片已被收回)/.test(String(o.note || '')) ? { note: null } : {}) }); }
   });
   app.addEventListener('change', e => {
